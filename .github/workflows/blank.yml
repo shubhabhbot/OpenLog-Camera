@@ -18,8 +18,10 @@ jobs:
         run: |
           if [ -f "LogCameraApp.zip" ]; then
             echo "Extracting LogCameraApp.zip..."
-            unzip -o LogCameraApp.zip || true
+            python3 -c "import zipfile; zipfile.ZipFile('LogCameraApp.zip').extractall('.')" || unzip -o LogCameraApp.zip || true
           fi
+          # Grant full read/write/execute permissions to all folders
+          chmod -R 777 .
           ls -la
 
       - name: Set up JDK 17
@@ -32,6 +34,7 @@ jobs:
         run: |
           wget -q https://services.gradle.org/distributions/gradle-8.7-bin.zip
           unzip -q -o gradle-8.7-bin.zip
+          chmod +x gradle-8.7/bin/gradle
           echo "$PWD/gradle-8.7/bin" >> $GITHUB_PATH
 
       - name: Build Debug APK
@@ -42,6 +45,7 @@ jobs:
           fi
           echo "android.useAndroidX=true" >> gradle.properties
           echo "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8" >> gradle.properties
+          chmod -R 777 .
           gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
