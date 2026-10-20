@@ -15,7 +15,8 @@ import java.nio.FloatBuffer
 class ZeroCopyGpuPipeline(
     private val width: Int = 3840,
     private val height: Int = 2160,
-    private val logProfile: LogProfile = LogProfile.SONY_SLOG3
+    private val transferFunction: TransferFunction = TransferFunction.SONY_SLOG3,
+    private val colorSpace: ColorSpaceGamut = ColorSpaceGamut.SONY_S_GAMUT3
 ) {
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -88,11 +89,11 @@ class ZeroCopyGpuPipeline(
         cameraInputSurface = Surface(cameraSurfaceTexture)
 
         // Upload pre-baked 1D LUT into GPU memory (O(1) transformation)
-        uploadLogLut(logProfile)
+        uploadLogLut(transferFunction)
     }
 
-    private fun uploadLogLut(profile: LogProfile) {
-        val lutData = LogCurves.generate1DLut(profile, 4096)
+    private fun uploadLogLut(tf: TransferFunction) {
+        val lutData = LogCurves.generate1DLut(tf, 4096)
         val byteBuf = ByteBuffer.allocateDirect(lutData.size * 4).order(ByteOrder.nativeOrder())
         val floatBuf = byteBuf.asFloatBuffer()
         floatBuf.put(lutData).position(0)
