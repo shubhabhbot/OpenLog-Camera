@@ -18,7 +18,8 @@
         android:label="@string/app_name"
         android:roundIcon="@android:drawable/ic_menu_camera"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.NoActionBar"
+        android:theme="@style/Theme.OpenLogCamera"
+        android:requestLegacyExternalStorage="true"
         android:hardwareAccelerated="true">
 
         <activity

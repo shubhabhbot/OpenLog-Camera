@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="cinema_bg">#0A0A0A</color>
+    <color name="panel_bg">#201C1C1E</color>
+    <color name="panel_border">#3A3A3C</color>
+    <color name="cinema_red">#E50914</color>
+    <color name="cinema_red_dark">#B71C1C</color>
+    <color name="cinema_gold">#FFB300</color>
+    <color name="cinema_cyan">#00E5FF</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="gray_text">#AEAEB2</color>
+    <color name="dark_gray">#2C2C2E</color>
+</resources>
