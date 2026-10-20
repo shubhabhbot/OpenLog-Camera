@@ -203,7 +203,7 @@ class CameraEngine(
                         activeIso = sens
 
                         val shutterDenom = if (expNs > 0) (1_000_000_000L / expNs).toInt() else 60
-                        val tele = "ISO: $sens | S: 1/${shutterDenom}s | ${config.logProfile.name.replace('_', ' ')}"
+                        val tele = "ISO: $sens | S: 1/${shutterDenom}s | ${config.colorSpace.shortName} / ${config.transferFunction.shortName}"
                         onTelemetryUpdate(tele)
                     }
                 },
@@ -312,7 +312,7 @@ class CameraEngine(
                         activeIso = sens
 
                         val shutterDenom = if (expNs > 0) (1_000_000_000L / expNs).toInt() else 60
-                        val tele = "ISO: $sens | S: 1/${shutterDenom}s | ${config.logProfile.name.replace('_', ' ')}"
+                        val tele = "ISO: $sens | S: 1/${shutterDenom}s | ${config.colorSpace.shortName} / ${config.transferFunction.shortName}"
                         onTelemetryUpdate(tele)
                     }
                 },

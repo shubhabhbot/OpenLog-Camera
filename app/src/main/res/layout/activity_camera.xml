@@ -67,11 +67,26 @@
                 android:layout_marginEnd="6dp" />
 
             <Button
-                android:id="@+id/btnLogProfile"
+                android:id="@+id/btnGamut"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:text="LOG: S-Log3"
+                android:text="GAMUT: S-Gamut3"
+                android:textColor="@color/cinema_cyan"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                app:strokeColor="@color/cinema_cyan"
+                app:strokeWidth="1dp"
+                android:layout_marginEnd="6dp" />
+
+            <Button
+                android:id="@+id/btnCurve"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:text="CURVE: S-Log3"
                 android:textColor="@color/cinema_gold"
                 android:textSize="11sp"
                 android:textStyle="bold"

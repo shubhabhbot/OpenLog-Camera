@@ -6,22 +6,13 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /**
- * Mathematical implementations of industry standard Log curves and real-time LUT generators.
+ * Mathematical implementations of industry-standard Log curves and real-time LUT generators.
  * Reconstructed clean-room from camera sensor transfer function principles.
  */
-enum class LogProfile {
-    SONY_SLOG3,
-    ARRI_LOGC3,
-    RED_LOG3G10,
-    APPLE_LOG,
-    REC709_LINEAR
-}
-
 object LogCurves {
 
     /**
      * Sony S-Log3 Optical-Electronic Transfer Function (OETF).
-     * Maps normalized linear sensor irradiance x in [0.0, 1.0+] to normalized S-Log3 signal.
      */
     fun linearToSLog3(x: Float): Float {
         val linear = max(0.0f, x)
@@ -33,7 +24,7 @@ object LogCurves {
     }
 
     /**
-     * ARRI Alexa LogC (EI 800 nominal).
+     * ARRI Alexa LogC3 (EI 800 nominal).
      */
     fun linearToLogC3(x: Float): Float {
         val cut = 0.010591f
@@ -83,20 +74,61 @@ object LogCurves {
     }
 
     /**
-     * Generates a 1D Lookup Table (LUT) with [tableSize] entries for instantaneous O(1) transformation.
-     * MotionCam uses pre-baked LUTs (`transferFuncLut`) to achieve real-time frame rates.
+     * Blackmagic Design Film Gen 5 curve.
      */
-    fun generate1DLut(profile: LogProfile, tableSize: Int = 4096): FloatArray {
+    fun linearToBmdGen5(x: Float): Float {
+        val linear = max(0.0f, x)
+        val a = 0.087f
+        val b = 14.5f
+        val c = 0.052f
+        return if (linear >= 0.005f) {
+            (a * ln(b * linear + c) + 0.385f).coerceIn(0.0f, 1.0f)
+        } else {
+            (linear * 8.5f).coerceIn(0.0f, 1.0f)
+        }
+    }
+
+    /**
+     * Canon C-Log specification.
+     */
+    fun linearToCanonCLog(x: Float): Float {
+        val linear = max(0.0f, x)
+        return if (linear >= 0.014f) {
+            (0.529136f * log10(10.1596f * linear + 1.0f) + 0.0730597f).coerceIn(0.0f, 1.0f)
+        } else {
+            (linear * 5.218f).coerceIn(0.0f, 1.0f)
+        }
+    }
+
+    /**
+     * Standard Rec.709 OETF.
+     */
+    fun linearToRec709(x: Float): Float {
+        val linear = max(0.0f, x)
+        return if (linear < 0.018f) {
+            4.5f * linear
+        } else {
+            1.099f * linear.pow(0.45f) - 0.099f
+        }
+    }
+
+    /**
+     * Generates a 1D Lookup Table (LUT) with [tableSize] entries for instantaneous O(1) transformation.
+     */
+    fun generate1DLut(transferFunction: TransferFunction, tableSize: Int = 4096): FloatArray {
         val lut = FloatArray(tableSize)
         val step = 1.0f / (tableSize - 1)
         for (i in 0 until tableSize) {
             val linearInput = i * step
-            lut[i] = when (profile) {
-                LogProfile.SONY_SLOG3 -> linearToSLog3(linearInput)
-                LogProfile.ARRI_LOGC3 -> linearToLogC3(linearInput)
-                LogProfile.RED_LOG3G10 -> linearToLog3G10(linearInput)
-                LogProfile.APPLE_LOG -> linearToAppleLog(linearInput)
-                LogProfile.REC709_LINEAR -> linearInput.coerceIn(0.0f, 1.0f)
+            lut[i] = when (transferFunction) {
+                TransferFunction.SONY_SLOG3 -> linearToSLog3(linearInput)
+                TransferFunction.ARRI_LOGC3 -> linearToLogC3(linearInput)
+                TransferFunction.RED_LOG3G10 -> linearToLog3G10(linearInput)
+                TransferFunction.APPLE_LOG -> linearToAppleLog(linearInput)
+                TransferFunction.BMD_FILM_GEN5 -> linearToBmdGen5(linearInput)
+                TransferFunction.CANON_CLOG -> linearToCanonCLog(linearInput)
+                TransferFunction.REC709 -> linearToRec709(linearInput)
+                TransferFunction.LINEAR -> linearInput.coerceIn(0.0f, 1.0f)
             }
         }
         return lut

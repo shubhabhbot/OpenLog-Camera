@@ -2,7 +2,6 @@ package com.openlog.camera
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaScannerConnection
 import android.os.Bundle
@@ -17,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -24,7 +24,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 class CameraActivity : AppCompatActivity() {
 
@@ -33,10 +32,11 @@ class CameraActivity : AppCompatActivity() {
     private lateinit var tvTelemetry: TextView
     private lateinit var tvDiagnostics: TextView
 
-    // Top Bar Buttons
+    // Top Bar Cinema Selectors
     private lateinit var btnResolution: Button
     private lateinit var btnFps: Button
-    private lateinit var btnLogProfile: Button
+    private lateinit var btnGamut: Button
+    private lateinit var btnCurve: Button
     private lateinit var btnBitrate: Button
     private lateinit var btnCodec: Button
 
@@ -111,7 +111,8 @@ class CameraActivity : AppCompatActivity() {
 
         btnResolution = findViewById(R.id.btnResolution)
         btnFps = findViewById(R.id.btnFps)
-        btnLogProfile = findViewById(R.id.btnLogProfile)
+        btnGamut = findViewById(R.id.btnGamut)
+        btnCurve = findViewById(R.id.btnCurve)
         btnBitrate = findViewById(R.id.btnBitrate)
         btnCodec = findViewById(R.id.btnCodec)
 
@@ -196,80 +197,111 @@ class CameraActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        // --- TOP BAR CONTROLS ---
+        // --- TOP BAR CINEMA SELECTORS WITH MODAL DIALOGS ---
 
-        // Resolution Cycling
+        // 1. Resolution Selector Dialog
         btnResolution.setOnClickListener {
             val config = cameraEngine?.config ?: return@setOnClickListener
-            config.resolution = when (config.resolution) {
-                VideoResolution.UHD_4K -> VideoResolution.FHD_1080P
-                VideoResolution.FHD_1080P -> VideoResolution.HD_720P
-                VideoResolution.HD_720P -> VideoResolution.UHD_4K
-            }
-            btnResolution.text = when (config.resolution) {
-                VideoResolution.UHD_4K -> "4K UHD"
-                VideoResolution.FHD_1080P -> "1080p FHD"
-                VideoResolution.HD_720P -> "720p HD"
-            }
-            Toast.makeText(this, "Resolution: ${btnResolution.text}", Toast.LENGTH_SHORT).show()
+            val options = VideoResolution.values().map { it.displayName }.toTypedArray()
+            val currentIdx = VideoResolution.values().indexOf(config.resolution)
+
+            AlertDialog.Builder(this)
+                .setTitle("Select Resolution (MotionCam)")
+                .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                    config.resolution = VideoResolution.values()[which]
+                    btnResolution.text = config.resolution.shortName
+                    dialog.dismiss()
+                    Toast.makeText(this, "Resolution: ${config.resolution.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .show()
         }
 
-        // Frame Rate Cycling
+        // 2. Frame Rate Selector Dialog
         btnFps.setOnClickListener {
             val config = cameraEngine?.config ?: return@setOnClickListener
-            config.frameRate = when (config.frameRate) {
-                VideoFrameRate.FPS_24 -> VideoFrameRate.FPS_30
-                VideoFrameRate.FPS_30 -> VideoFrameRate.FPS_60
-                VideoFrameRate.FPS_60 -> VideoFrameRate.FPS_24
-                else -> VideoFrameRate.FPS_30
-            }
-            btnFps.text = "${config.frameRate.fps} FPS"
-            cameraEngine?.refreshStream()
-            Toast.makeText(this, "Frame Rate: ${btnFps.text}", Toast.LENGTH_SHORT).show()
+            val options = VideoFrameRate.values().map { it.displayName }.toTypedArray()
+            val currentIdx = VideoFrameRate.values().indexOf(config.frameRate)
+
+            AlertDialog.Builder(this)
+                .setTitle("Select Frame Rate (FPS)")
+                .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                    config.frameRate = VideoFrameRate.values()[which]
+                    btnFps.text = config.frameRate.shortName
+                    cameraEngine?.refreshStream()
+                    dialog.dismiss()
+                    Toast.makeText(this, "Frame Rate: ${config.frameRate.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .show()
         }
 
-        // LOG Color Space Selector
-        btnLogProfile.setOnClickListener {
+        // 3. Color Space / Gamut Selector Dialog
+        btnGamut.setOnClickListener {
             val config = cameraEngine?.config ?: return@setOnClickListener
-            config.logProfile = when (config.logProfile) {
-                LogProfile.SONY_SLOG3 -> LogProfile.ARRI_LOGC3
-                LogProfile.ARRI_LOGC3 -> LogProfile.RED_LOG3G10
-                LogProfile.RED_LOG3G10 -> LogProfile.APPLE_LOG
-                LogProfile.APPLE_LOG -> LogProfile.REC709_LINEAR
-                LogProfile.REC709_LINEAR -> LogProfile.SONY_SLOG3
-            }
-            btnLogProfile.text = "LOG: ${config.logProfile.name.replace('_', ' ')}"
-            cameraEngine?.refreshStream()
-            Toast.makeText(this, "Profile: ${btnLogProfile.text}", Toast.LENGTH_SHORT).show()
+            val options = ColorSpaceGamut.values().map { it.displayName }.toTypedArray()
+            val currentIdx = ColorSpaceGamut.values().indexOf(config.colorSpace)
+
+            AlertDialog.Builder(this)
+                .setTitle("Select Color Space / Gamut")
+                .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                    config.colorSpace = ColorSpaceGamut.values()[which]
+                    btnGamut.text = "GAMUT: ${config.colorSpace.shortName}"
+                    cameraEngine?.refreshStream()
+                    dialog.dismiss()
+                    Toast.makeText(this, "Color Space: ${config.colorSpace.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .show()
         }
 
-        // Bitrate Cycling
+        // 4. Transfer Function / Log Curve Selector Dialog
+        btnCurve.setOnClickListener {
+            val config = cameraEngine?.config ?: return@setOnClickListener
+            val options = TransferFunction.values().map { it.displayName }.toTypedArray()
+            val currentIdx = TransferFunction.values().indexOf(config.transferFunction)
+
+            AlertDialog.Builder(this)
+                .setTitle("Select Transfer Curve (Log)")
+                .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                    config.transferFunction = TransferFunction.values()[which]
+                    btnCurve.text = "CURVE: ${config.transferFunction.shortName}"
+                    cameraEngine?.refreshStream()
+                    dialog.dismiss()
+                    Toast.makeText(this, "Transfer Curve: ${config.transferFunction.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+        }
+
+        // 5. Bitrate Selector Dialog
         btnBitrate.setOnClickListener {
             val config = cameraEngine?.config ?: return@setOnClickListener
-            config.bitrateBps = when (config.bitrateBps) {
-                50_000_000 -> 100_000_000
-                100_000_000 -> 150_000_000
-                150_000_000 -> 50_000_000
-                else -> 100_000_000
-            }
-            btnBitrate.text = "${config.bitrateBps / 1_000_000} Mbps"
-            Toast.makeText(this, "Bitrate: ${btnBitrate.text}", Toast.LENGTH_SHORT).show()
+            val options = VideoBitrate.values().map { it.displayName }.toTypedArray()
+            val currentIdx = VideoBitrate.values().indexOf(config.bitrate)
+
+            AlertDialog.Builder(this)
+                .setTitle("Select Target Bitrate")
+                .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                    config.bitrate = VideoBitrate.values()[which]
+                    btnBitrate.text = config.bitrate.shortName
+                    dialog.dismiss()
+                    Toast.makeText(this, "Bitrate: ${config.bitrate.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .show()
         }
 
-        // Codec Bit-depth Cycling
+        // 6. Codec Format Selector Dialog
         btnCodec.setOnClickListener {
             val config = cameraEngine?.config ?: return@setOnClickListener
-            config.codecFormat = when (config.codecFormat) {
-                VideoCodecFormat.HEVC_10BIT -> VideoCodecFormat.HEVC_8BIT
-                VideoCodecFormat.HEVC_8BIT -> VideoCodecFormat.HEVC_10BIT
-                else -> VideoCodecFormat.HEVC_10BIT
-            }
-            btnCodec.text = when (config.codecFormat) {
-                VideoCodecFormat.HEVC_10BIT -> "10-BIT HEVC"
-                VideoCodecFormat.HEVC_8BIT -> "8-BIT HEVC"
-                else -> "10-BIT HEVC"
-            }
-            Toast.makeText(this, "Codec: ${btnCodec.text}", Toast.LENGTH_SHORT).show()
+            val options = VideoCodecFormat.values().map { it.displayName }.toTypedArray()
+            val currentIdx = VideoCodecFormat.values().indexOf(config.codecFormat)
+
+            AlertDialog.Builder(this)
+                .setTitle("Select Video Codec")
+                .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                    config.codecFormat = VideoCodecFormat.values()[which]
+                    btnCodec.text = config.codecFormat.shortName
+                    dialog.dismiss()
+                    Toast.makeText(this, "Codec: ${config.codecFormat.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .show()
         }
 
         // --- BOTTOM BAR CONTROLS ---
@@ -333,10 +365,9 @@ class CameraActivity : AppCompatActivity() {
             cameraEngine?.refreshStream()
         }
 
-        // Slider 1: Shutter Speed (1/24 to 1/1000s)
         layoutSlider1.visibility = View.VISIBLE
         tvSlider1Label.text = "SHUTTER"
-        val shutterSteps = intArrayOf(24, 30, 48, 50, 60, 100, 120, 250, 500, 1000)
+        val shutterSteps = intArrayOf(24, 25, 30, 48, 50, 60, 100, 120, 250, 500, 1000)
         seekBar1.max = shutterSteps.size - 1
         val initialShutterIdx = shutterSteps.indexOf(config.shutter.denominator).coerceAtLeast(3)
         seekBar1.progress = initialShutterIdx
@@ -357,7 +388,6 @@ class CameraActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Slider 2: ISO (100 to 6400)
         layoutSlider2.visibility = View.VISIBLE
         tvSlider2Label.text = "ISO"
         val isoSteps = intArrayOf(100, 200, 400, 800, 1600, 3200, 6400)
@@ -394,10 +424,9 @@ class CameraActivity : AppCompatActivity() {
             cameraEngine?.refreshStream()
         }
 
-        // Slider 1: Kelvin (2500K to 8500K)
         layoutSlider1.visibility = View.VISIBLE
         tvSlider1Label.text = "KELVIN"
-        seekBar1.max = 60 // 2500K to 8500K in steps of 100K
+        seekBar1.max = 60
         seekBar1.progress = ((config.whiteBalance.kelvin - 2500) / 100).coerceIn(0, 60)
         tvSlider1Value.text = "${config.whiteBalance.kelvin}K"
 
@@ -415,10 +444,9 @@ class CameraActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        // Slider 2: Tint (-50 to +50)
         layoutSlider2.visibility = View.VISIBLE
         tvSlider2Label.text = "TINT"
-        seekBar2.max = 100 // 0 to 100 maps to -50 to +50
+        seekBar2.max = 100
         seekBar2.progress = config.whiteBalance.tint + 50
         tvSlider2Value.text = if (config.whiteBalance.tint >= 0) "+${config.whiteBalance.tint}" else "${config.whiteBalance.tint}"
 
@@ -449,11 +477,10 @@ class CameraActivity : AppCompatActivity() {
             cameraEngine?.refreshStream()
         }
 
-        // Slider 1: Focus Distance (0.0 dpt = Infinity to 10.0 dpt = Macro)
         layoutSlider1.visibility = View.VISIBLE
         layoutSlider2.visibility = View.GONE
         tvSlider1Label.text = "DISTANCE"
-        seekBar1.max = 100 // 0.0 to 10.0
+        seekBar1.max = 100
         seekBar1.progress = (config.focus.distanceDiopters * 10).toInt().coerceIn(0, 100)
         tvSlider1Value.text = if (config.focus.distanceDiopters <= 0.1f) "∞ (Inf)" else String.format(Locale.US, "%.1f dpt", config.focus.distanceDiopters)
 
@@ -483,7 +510,7 @@ class CameraActivity : AppCompatActivity() {
         } catch (e: Exception) {
             getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
         }
-        val outputFile = File(openLogDir, "OPENLOG_${config.logProfile.name}_$timeStamp.mp4")
+        val outputFile = File(openLogDir, "OPENLOG_${config.colorSpace.shortName}_${config.transferFunction.shortName}_$timeStamp.mp4")
 
         try {
             val is10Bit = config.codecFormat == VideoCodecFormat.HEVC_10BIT
@@ -491,7 +518,7 @@ class CameraActivity : AppCompatActivity() {
                 width = config.resolution.size.width,
                 height = config.resolution.size.height,
                 frameRate = config.frameRate.fps,
-                bitRate = config.bitrateBps,
+                bitRate = config.bitrate.bps,
                 is10BitRequested = is10Bit
             ).apply {
                 prepareEncoder(outputFile)
@@ -509,7 +536,7 @@ class CameraActivity : AppCompatActivity() {
 
             btnRecord.text = "■ STOP"
             btnRecord.backgroundTintList = ContextCompat.getColorStateList(this, R.color.cinema_red_dark)
-            Toast.makeText(this, "Recording ${config.logProfile.name} to Movies/OpenLog", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Recording ${config.colorSpace.displayName} / ${config.transferFunction.displayName}", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Recording error: ${e.message}", Toast.LENGTH_LONG).show()
             tvDiagnostics.text = "Record Error: ${e.message}"
