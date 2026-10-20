@@ -40,6 +40,8 @@ jobs:
           if [ -d "LogCameraApp" ]; then
             cd LogCameraApp
           fi
+          echo "android.useAndroidX=true" >> gradle.properties
+          echo "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8" >> gradle.properties
           gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
