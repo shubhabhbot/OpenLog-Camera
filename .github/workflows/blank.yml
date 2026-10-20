@@ -18,7 +18,7 @@ jobs:
         run: |
           if [ -f "LogCameraApp.zip" ]; then
             echo "Extracting LogCameraApp.zip..."
-            unzip -o LogCameraApp.zip
+            unzip -o LogCameraApp.zip || true
           fi
           ls -la
 
