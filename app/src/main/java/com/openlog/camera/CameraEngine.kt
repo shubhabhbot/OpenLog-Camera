@@ -130,9 +130,14 @@ class CameraEngine(
                 override fun onError(camera: CameraDevice, error: Int) {
                     val msg = "Camera device error: $error"
                     Log.e(TAG, msg)
-                    onError(msg)
-                    camera.close()
-                    cameraDevice = null
+                    if (error == CameraDevice.StateCallback.ERROR_CAMERA_DEVICE ||
+                        error == CameraDevice.StateCallback.ERROR_CAMERA_SERVICE) {
+                        onError(msg)
+                        camera.close()
+                        cameraDevice = null
+                    } else {
+                        Log.w(TAG, "Non-fatal transient camera state ($error); keeping camera alive")
+                    }
                 }
             }, backgroundHandler)
         } catch (e: Exception) {
@@ -141,14 +146,34 @@ class CameraEngine(
         }
     }
 
-    fun attachRecordSurface(surface: Surface?) {
+    fun attachRecordSurface(surface: Surface?, onReady: (() -> Unit)? = null) {
         recordSurface = surface
-        createSession(null)
+        backgroundHandler?.post {
+            try {
+                captureSession?.stopRepeating()
+                captureSession?.abortCaptures()
+                captureSession?.close()
+                captureSession = null
+            } catch (e: Exception) {
+                Log.w(TAG, "Error stopping session before attach", e)
+            }
+            createSession(onReady)
+        }
     }
 
-    fun detachRecordSurface() {
+    fun detachRecordSurface(onReady: (() -> Unit)? = null) {
         recordSurface = null
-        createSession(null)
+        backgroundHandler?.post {
+            try {
+                captureSession?.stopRepeating()
+                captureSession?.abortCaptures()
+                captureSession?.close()
+                captureSession = null
+            } catch (e: Exception) {
+                Log.w(TAG, "Error stopping session before detach", e)
+            }
+            createSession(onReady)
+        }
     }
 
     private fun createSession(onReady: (() -> Unit)?) {

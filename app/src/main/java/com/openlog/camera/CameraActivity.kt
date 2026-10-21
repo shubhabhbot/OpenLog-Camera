@@ -233,33 +233,28 @@ class CameraActivity : AppCompatActivity() {
     }
 
     /**
-     * Configures the TextureView transform matrix to eliminate sideways rotation and stretching.
+     * Configures the TextureView transform matrix using MotionCam's exact setPolyToPoly algorithm.
      * Ensures people and objects are 100% distortion-free and upright in both portrait and landscape.
      */
     private fun configureTransform(viewWidth: Int, viewHeight: Int) {
         if (viewWidth == 0 || viewHeight == 0) return
         val rotation = windowManager.defaultDisplay.rotation
         val matrix = Matrix()
-        val viewRect = RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
-        val bufferRect = RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
-        val centerX = viewRect.centerX()
-        val centerY = viewRect.centerY()
-
-        if (Surface.ROTATION_90 == rotation || Surface.ROTATION_270 == rotation) {
-            bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
-            matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
-            val scale = max(
-                viewHeight.toFloat() / previewSize.height,
-                viewWidth.toFloat() / previewSize.width
-            )
-            matrix.postScale(scale, scale, centerX, centerY)
-            matrix.postRotate((90 * (rotation - 2)).toFloat(), centerX, centerY)
-        } else if (Surface.ROTATION_180 == rotation) {
-            matrix.postRotate(180f, centerX, centerY)
+        if (rotation % 180 == 1) { // Surface.ROTATION_90 (1) or Surface.ROTATION_270 (3)
+            val fW = viewWidth.toFloat()
+            val fH = viewHeight.toFloat()
+            val src = floatArrayOf(0f, 0f, fW, 0f, 0f, fH, fW, fH)
+            val dst = if (rotation == Surface.ROTATION_90) {
+                floatArrayOf(0f, fH, 0f, 0f, fW, fH, fW, 0f)
+            } else {
+                floatArrayOf(fW, 0f, fW, fH, 0f, 0f, 0f, fH)
+            }
+            matrix.setPolyToPoly(src, 0, dst, 0, 4)
+        } else if (rotation == Surface.ROTATION_180) {
+            matrix.postRotate(180f, viewWidth / 2f, viewHeight / 2f)
         }
-        // In Surface.ROTATION_0 (Portrait):
-        // Matrix is left as identity because textureView aspect ratio is (previewSize.height, previewSize.width).
-        // TextureView renders the Camera2 preview completely upright without distortion or tilt.
+        // Surface.ROTATION_0 (Portrait):
+        // Identity matrix matches natural upright orientation when aspect is (height, width).
         textureView.setTransform(matrix)
     }
 
@@ -642,10 +637,13 @@ class CameraActivity : AppCompatActivity() {
                 else -> 0
             }
 
-            // 1. Prepare 10-Bit Hardware HEVC Video Encoder
+            val recordWidth = previewSize.width
+            val recordHeight = previewSize.height
+
+            // 1. Prepare 10-Bit Hardware HEVC Video Encoder matching sensor stream size
             val encoder = LogVideoEncoder(
-                width = effectiveSize.width,
-                height = effectiveSize.height,
+                width = recordWidth,
+                height = recordHeight,
                 frameRate = config.frameRate.fps,
                 bitRate = config.bitrate.bps,
                 is10BitRequested = is10Bit
@@ -657,35 +655,12 @@ class CameraActivity : AppCompatActivity() {
 
             val encoderInputSurface = encoder.inputSurface ?: throw IllegalStateException("Encoder input surface null")
 
-            // 2. Initialize Zero-Copy GPU Shader Pipeline (Color Gamut + Log Curve LUT)
-            val pipeline = ZeroCopyGpuPipeline(
-                width = effectiveSize.width,
-                height = effectiveSize.height,
-                transferFunction = config.transferFunction,
-                colorSpace = config.colorSpace
-            ).apply {
-                initEgl(encoderInputSurface)
-            }
-            gpuPipeline = pipeline
-
-            // 3. Start high-frequency render thread to pipe transformed frames to encoder
-            renderThread = HandlerThread("GpuRenderThread").also { it.start() }
-            renderHandler = Handler(renderThread!!.looper)
-
-            pipeline.cameraSurfaceTexture?.setOnFrameAvailableListener({
-                renderHandler?.post {
-                    if (isRecording) {
-                        try {
-                            pipeline.drawFrame(System.nanoTime())
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Render frame error", e)
-                        }
-                    }
+            // 2. Attach MediaCodec hardware surface directly to Camera2 session
+            cameraEngine?.attachRecordSurface(encoderInputSurface) {
+                runOnUiThread {
+                    tvDiagnostics.text = "Recording: ${outputFile.name}"
                 }
-            }, renderHandler)
-
-            // 4. Attach GPU pipeline input surface to Camera2 stream
-            cameraEngine?.attachRecordSurface(pipeline.cameraInputSurface)
+            }
 
             isRecording = true
             recordingSeconds = 0
@@ -714,18 +689,6 @@ class CameraActivity : AppCompatActivity() {
         btnRecord.backgroundTintList = ContextCompat.getColorStateList(this, R.color.cinema_red)
 
         cameraEngine?.detachRecordSurface()
-
-        renderThread?.quitSafely()
-        try {
-            renderThread?.join(500)
-            renderThread = null
-            renderHandler = null
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping render thread", e)
-        }
-
-        gpuPipeline?.release()
-        gpuPipeline = null
 
         videoEncoder?.stopAndRelease()
         videoEncoder = null
