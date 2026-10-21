@@ -55,6 +55,7 @@ class ZeroCopyGpuPipeline(
     private var recordHeight = 2160
     private var encoderRotationDegrees = 270
     private var encoderCropRatio = 1.0f
+    private var recordingStartNs = 0L
 
     var isRecording = false
         private set
@@ -287,6 +288,7 @@ class ZeroCopyGpuPipeline(
         recordHeight = height
         encoderRotationDegrees = rotationDegrees
         encoderCropRatio = cropRatio
+        recordingStartNs = System.nanoTime()
         val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
         eglEncoderSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, encoderSurface, surfaceAttribs, 0)
         isRecording = true
@@ -423,7 +425,8 @@ class ZeroCopyGpuPipeline(
             GLES30.glUniform1i(uCameraTextureLoc, 0)
 
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
-            EGLExt.eglPresentationTimeANDROID(eglDisplay, eglEncoderSurface, timestampNs)
+            val ptsNs = (System.nanoTime() - recordingStartNs).coerceAtLeast(0L)
+            EGLExt.eglPresentationTimeANDROID(eglDisplay, eglEncoderSurface, ptsNs)
             EGL14.eglSwapBuffers(eglDisplay, eglEncoderSurface)
         }
     }

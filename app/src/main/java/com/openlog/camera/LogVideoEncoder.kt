@@ -48,11 +48,23 @@ class LogVideoEncoder(
     private val muxerLock = Object()
     private val isRecording = AtomicBoolean(false)
 
+    // Timestamp Normalization (Ensures video and audio always start at 00:00:00)
+    private var firstVideoPtsUs = -1L
+    private var firstAudioPtsUs = -1L
+    private var lastVideoPtsUs = -1L
+    private var lastAudioPtsUs = -1L
+
     // Pre-start sample cache to prevent frame/audio dropping before both tracks are registered
     private data class CachedSample(val track: Int, val data: ByteBuffer, val info: MediaCodec.BufferInfo)
     private val pendingSamples = ArrayList<CachedSample>()
 
     fun prepareEncoder(outputFile: File, orientationHint: Int = 0) {
+        firstVideoPtsUs = -1L
+        firstAudioPtsUs = -1L
+        lastVideoPtsUs = -1L
+        lastAudioPtsUs = -1L
+        pendingSamples.clear()
+
         // 1. Prepare Video Encoder
         var vCodec: MediaCodec? = null
         if (is10BitRequested) {
@@ -322,6 +334,40 @@ class LogVideoEncoder(
 
     private fun writeSample(track: Int, data: ByteBuffer, info: MediaCodec.BufferInfo) {
         synchronized(muxerLock) {
+            val isVideo = (track == videoTrackIndex)
+            val isAudio = (track == audioTrackIndex)
+
+            // Normalize presentation timestamps so both tracks start strictly at 00:00:00
+            val normalizedPts: Long = if (isVideo) {
+                if (firstVideoPtsUs < 0) {
+                    firstVideoPtsUs = info.presentationTimeUs
+                }
+                val delta = (info.presentationTimeUs - firstVideoPtsUs).coerceAtLeast(0L)
+                val pts = if (lastVideoPtsUs >= 0 && delta <= lastVideoPtsUs) {
+                    lastVideoPtsUs + 1000L // Strictly monotonic video timestamps
+                } else {
+                    delta
+                }
+                lastVideoPtsUs = pts
+                pts
+            } else if (isAudio) {
+                if (firstAudioPtsUs < 0) {
+                    firstAudioPtsUs = info.presentationTimeUs
+                }
+                val delta = (info.presentationTimeUs - firstAudioPtsUs).coerceAtLeast(0L)
+                val pts = if (lastAudioPtsUs >= 0 && delta <= lastAudioPtsUs) {
+                    lastAudioPtsUs + 500L // Strictly monotonic audio timestamps
+                } else {
+                    delta
+                }
+                lastAudioPtsUs = pts
+                pts
+            } else {
+                info.presentationTimeUs
+            }
+
+            info.presentationTimeUs = normalizedPts
+
             val muxer = mediaMuxer
             if (muxer != null && isMuxerStarted && track >= 0) {
                 muxer.writeSampleData(track, data, info)
