@@ -77,6 +77,12 @@ enum class VideoCodecFormat(val mimeType: String, val bitDepth: Int, val display
     AVC_8BIT("video/avc", 8, "8-bit AVC (H.264 High)", "8-BIT AVC")
 }
 
+enum class CinemaNoiseReduction(val mode: Int, val displayName: String, val shortName: String) {
+    HIGH_QUALITY(2, "Cinema Smooth (Clean Shadows)", "NR: HQ"),
+    FAST(1, "Fast Video Denoise", "NR: FAST"),
+    OFF(0, "Raw Sensor Grain (No Denoise)", "NR: OFF")
+}
+
 data class ShutterSpeed(
     val numerator: Int = 1,
     val denominator: Int = 60,
@@ -151,7 +157,8 @@ data class CameraConfiguration(
     var iso: IsoSetting = IsoSetting(100, isAuto = true),
     var focus: FocusSetting = FocusSetting(0.0f, isAuto = true),
     var whiteBalance: WhiteBalanceSetting = WhiteBalanceSetting(5600, 0, isAuto = true),
-    var exposureCompensation: ExposureCompensationSetting = ExposureCompensationSetting(0.0f)
+    var exposureCompensation: ExposureCompensationSetting = ExposureCompensationSetting(0.0f),
+    var noiseReduction: CinemaNoiseReduction = CinemaNoiseReduction.HIGH_QUALITY
 ) {
     /**
      * Calculates the actual cropped recording resolution based on the selected CinemaAspectRatio.

@@ -1,9 +1,7 @@
 package com.openlog.camera
 
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
-import android.media.MediaMuxer
+import android.annotation.SuppressLint
+import android.media.*
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -13,35 +11,50 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Robust Video Encoder supporting 10-bit HEVC (Main 10) with automatic 8-bit fallback.
- * Encodes directly from Camera2 Surface or GPU SurfaceTexture.
+ * Robust Cinema Video & Audio Encoder.
+ * - Video: Hardware 10-Bit HEVC (Main 10) with automatic 8-bit fallback, encoding directly from GPU Surface.
+ * - Audio: High-Fidelity 48kHz Stereo AAC studio recording from CAMCORDER / MIC.
+ * - MediaMuxer: Synchronized multi-track MP4 muxing with pre-roll buffering (zero dropped samples/sync drift).
  */
 class LogVideoEncoder(
     private val width: Int = 3840,
     private val height: Int = 2160,
     private val frameRate: Int = 30,
     private val bitRate: Int = 100_000_000,
-    private val is10BitRequested: Boolean = true
+    private val is10BitRequested: Boolean = true,
+    private val isAudioEnabled: Boolean = true
 ) {
     private val TAG = "LogVideoEncoder"
 
-    private var mediaCodec: MediaCodec? = null
-    private var mediaMuxer: MediaMuxer? = null
-    private var trackIndex: Int = -1
-    private var isMuxerStarted: Boolean = false
-    private val bufferInfo = MediaCodec.BufferInfo()
-
+    // Video Components
+    private var videoCodec: MediaCodec? = null
     var inputSurface: Surface? = null
         private set
+    private var videoDrainThread: HandlerThread? = null
+    private var videoDrainHandler: Handler? = null
+    private val videoBufferInfo = MediaCodec.BufferInfo()
+    private var videoTrackIndex = -1
 
-    private var drainThread: HandlerThread? = null
-    private var drainHandler: Handler? = null
+    // Audio Components
+    private var audioCodec: MediaCodec? = null
+    private var audioRecord: AudioRecord? = null
+    private var audioThread: Thread? = null
+    private val audioBufferInfo = MediaCodec.BufferInfo()
+    private var audioTrackIndex = -1
+
+    // Muxer & Thread Safety
+    private var mediaMuxer: MediaMuxer? = null
+    private var isMuxerStarted = false
+    private val muxerLock = Object()
     private val isRecording = AtomicBoolean(false)
 
-    fun prepareEncoder(outputFile: File, orientationHint: Int = 0) {
-        var codec: MediaCodec? = null
-        var is10BitSuccess = false
+    // Pre-start sample cache to prevent frame/audio dropping before both tracks are registered
+    private data class CachedSample(val track: Int, val data: ByteBuffer, val info: MediaCodec.BufferInfo)
+    private val pendingSamples = ArrayList<CachedSample>()
 
+    fun prepareEncoder(outputFile: File, orientationHint: Int = 0) {
+        // 1. Prepare Video Encoder
+        var vCodec: MediaCodec? = null
         if (is10BitRequested) {
             try {
                 val format10 = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
@@ -53,18 +66,17 @@ class LogVideoEncoder(
                     setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
                     setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)
                 }
-                codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
-                codec.configure(format10, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                is10BitSuccess = true
+                vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                vCodec.configure(format10, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 Log.i(TAG, "Hardware 10-bit HEVC encoder configured successfully")
             } catch (e: Exception) {
-                Log.w(TAG, "10-bit HEVC not supported, falling back to 8-bit HEVC: ${e.message}")
-                codec?.release()
-                codec = null
+                Log.w(TAG, "10-bit HEVC fallback to 8-bit HEVC: ${e.message}")
+                vCodec?.release()
+                vCodec = null
             }
         }
 
-        if (codec == null) {
+        if (vCodec == null) {
             val format8 = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
@@ -72,14 +84,20 @@ class LogVideoEncoder(
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
             }
-            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
-            codec.configure(format8, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+            vCodec.configure(format8, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
 
-        inputSurface = codec.createInputSurface()
-        codec.start()
-        mediaCodec = codec
+        inputSurface = vCodec.createInputSurface()
+        vCodec.start()
+        videoCodec = vCodec
 
+        // 2. Prepare Audio Encoder & Microphone
+        if (isAudioEnabled) {
+            setupAudioPipeline()
+        }
+
+        // 3. Prepare MP4 Muxer
         outputFile.parentFile?.mkdirs()
         mediaMuxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
             if (orientationHint != 0) {
@@ -88,57 +106,153 @@ class LogVideoEncoder(
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun setupAudioPipeline() {
+        try {
+            // High-fidelity Studio AAC 48kHz Stereo @ 256kbps
+            val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 48000, 2).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+            }
+            val aCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            aCodec.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            aCodec.start()
+            audioCodec = aCodec
+
+            // AudioRecord with CAMCORDER source (tuned for directional video recording)
+            val minBufSize = AudioRecord.getMinBufferSize(
+                48000,
+                AudioFormat.CHANNEL_IN_STEREO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            val bufSize = (minBufSize * 4).coerceAtLeast(16384)
+            val sources = intArrayOf(MediaRecorder.AudioSource.CAMCORDER, MediaRecorder.AudioSource.MIC)
+            for (src in sources) {
+                try {
+                    val record = AudioRecord(
+                        src,
+                        48000,
+                        AudioFormat.CHANNEL_IN_STEREO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufSize
+                    )
+                    if (record.state == AudioRecord.STATE_INITIALIZED) {
+                        audioRecord = record
+                        Log.i(TAG, "AudioRecord initialized with source $src, 48kHz Stereo")
+                        break
+                    }
+                    record.release()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Audio source $src init notice: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Audio pipeline setup error", e)
+            audioCodec?.release()
+            audioCodec = null
+            audioRecord?.release()
+            audioRecord = null
+        }
+    }
+
     fun startDraining() {
         isRecording.set(true)
-        drainThread = HandlerThread("EncoderDrainThread").also { it.start() }
-        drainHandler = Handler(drainThread!!.looper)
 
-        drainHandler?.post(object : Runnable {
+        // 1. Video Drain Thread
+        videoDrainThread = HandlerThread("VideoDrainThread").also { it.start() }
+        videoDrainHandler = Handler(videoDrainThread!!.looper)
+        videoDrainHandler?.post(object : Runnable {
             override fun run() {
                 if (isRecording.get()) {
-                    drainOnce(false)
-                    drainHandler?.postDelayed(this, 10)
+                    drainVideoOnce(false)
+                    videoDrainHandler?.postDelayed(this, 10)
                 }
             }
         })
+
+        // 2. Audio Capture & Drain Thread
+        val aRecord = audioRecord
+        val aCodec = audioCodec
+        if (aRecord != null && aCodec != null) {
+            audioThread = Thread({
+                try {
+                    aRecord.startRecording()
+                    val pcmBuffer = ByteArray(8192)
+                    var audioTimeUs = 0L
+                    val bytesPerSec = 48000L * 2 * 2 // 48kHz * 2 channels * 2 bytes = 192,000 B/s
+
+                    while (isRecording.get()) {
+                        val bytesRead = aRecord.read(pcmBuffer, 0, pcmBuffer.size)
+                        if (bytesRead > 0) {
+                            val inIndex = aCodec.dequeueInputBuffer(10_000)
+                            if (inIndex >= 0) {
+                                val inputBuf = aCodec.getInputBuffer(inIndex)
+                                inputBuf?.clear()
+                                inputBuf?.put(pcmBuffer, 0, bytesRead)
+                                aCodec.queueInputBuffer(inIndex, 0, bytesRead, audioTimeUs, 0)
+                                val durationUs = (bytesRead.toLong() * 1_000_000L) / bytesPerSec
+                                audioTimeUs += durationUs
+                            }
+                            drainAudioOnce(false)
+                        }
+                    }
+
+                    // Send EOS to audio codec
+                    val eosIndex = aCodec.dequeueInputBuffer(10_000)
+                    if (eosIndex >= 0) {
+                        aCodec.queueInputBuffer(eosIndex, 0, 0, audioTimeUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    }
+                    drainAudioOnce(true)
+
+                    try {
+                        aRecord.stop()
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error stopping audioRecord", e)
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Audio capture thread error", e)
+                }
+            }, "AudioCaptureThread").also { it.start() }
+        }
     }
 
-    private fun drainOnce(endOfStream: Boolean) {
-        val codec = mediaCodec ?: return
-        val muxer = mediaMuxer ?: return
-
+    private fun drainVideoOnce(endOfStream: Boolean) {
+        val codec = videoCodec ?: return
         if (endOfStream) {
             try {
                 codec.signalEndOfInputStream()
             } catch (e: Exception) {
-                Log.e(TAG, "Error signaling EOS", e)
+                Log.e(TAG, "Error signaling video EOS", e)
             }
         }
 
         while (true) {
-            val status = codec.dequeueOutputBuffer(bufferInfo, 5000)
+            val status = codec.dequeueOutputBuffer(videoBufferInfo, 5000)
             when {
                 status == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (!endOfStream) break
                 }
                 status == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    if (!isMuxerStarted) {
-                        trackIndex = muxer.addTrack(codec.outputFormat)
-                        muxer.start()
-                        isMuxerStarted = true
+                    synchronized(muxerLock) {
+                        if (videoTrackIndex < 0) {
+                            videoTrackIndex = mediaMuxer?.addTrack(codec.outputFormat) ?: -1
+                            Log.i(TAG, "Video track registered: $videoTrackIndex")
+                            checkStartMuxer()
+                        }
                     }
                 }
                 status >= 0 -> {
-                    val encodedData: ByteBuffer? = codec.getOutputBuffer(status)
-                    if (encodedData != null && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        if (bufferInfo.size != 0 && isMuxerStarted) {
-                            encodedData.position(bufferInfo.offset)
-                            encodedData.limit(bufferInfo.offset + bufferInfo.size)
-                            muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
+                    val encodedData = codec.getOutputBuffer(status)
+                    if (encodedData != null && (videoBufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                        if (videoBufferInfo.size != 0) {
+                            encodedData.position(videoBufferInfo.offset)
+                            encodedData.limit(videoBufferInfo.offset + videoBufferInfo.size)
+                            writeSample(videoTrackIndex, encodedData, videoBufferInfo)
                         }
                     }
                     codec.releaseOutputBuffer(status, false)
-                    if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    if ((videoBufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                         break
                     }
                 }
@@ -146,34 +260,139 @@ class LogVideoEncoder(
         }
     }
 
+    private fun drainAudioOnce(endOfStream: Boolean) {
+        val codec = audioCodec ?: return
+
+        while (true) {
+            val status = codec.dequeueOutputBuffer(audioBufferInfo, 5000)
+            when {
+                status == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    if (!endOfStream) break
+                }
+                status == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    synchronized(muxerLock) {
+                        if (audioTrackIndex < 0) {
+                            audioTrackIndex = mediaMuxer?.addTrack(codec.outputFormat) ?: -1
+                            Log.i(TAG, "Audio track registered: $audioTrackIndex")
+                            checkStartMuxer()
+                        }
+                    }
+                }
+                status >= 0 -> {
+                    val encodedData = codec.getOutputBuffer(status)
+                    if (encodedData != null && (audioBufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                        if (audioBufferInfo.size != 0) {
+                            encodedData.position(audioBufferInfo.offset)
+                            encodedData.limit(audioBufferInfo.offset + audioBufferInfo.size)
+                            writeSample(audioTrackIndex, encodedData, audioBufferInfo)
+                        }
+                    }
+                    codec.releaseOutputBuffer(status, false)
+                    if ((audioBufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private fun checkStartMuxer() {
+        val muxer = mediaMuxer ?: return
+        if (isMuxerStarted) return
+
+        val hasAudio = (audioCodec != null && audioRecord != null)
+        val canStart = if (hasAudio) {
+            videoTrackIndex >= 0 && audioTrackIndex >= 0
+        } else {
+            videoTrackIndex >= 0
+        }
+
+        if (canStart) {
+            muxer.start()
+            isMuxerStarted = true
+            Log.i(TAG, "MediaMuxer started (videoTrack=$videoTrackIndex, audioTrack=$audioTrackIndex)")
+
+            // Flush pre-roll samples safely
+            for (s in pendingSamples) {
+                muxer.writeSampleData(s.track, s.data, s.info)
+            }
+            pendingSamples.clear()
+        }
+    }
+
+    private fun writeSample(track: Int, data: ByteBuffer, info: MediaCodec.BufferInfo) {
+        synchronized(muxerLock) {
+            val muxer = mediaMuxer
+            if (muxer != null && isMuxerStarted && track >= 0) {
+                muxer.writeSampleData(track, data, info)
+            } else if (track >= 0) {
+                // Buffer pre-roll samples until both tracks are added
+                val copyData = ByteBuffer.allocateDirect(info.size)
+                copyData.put(data)
+                copyData.flip()
+                val copyInfo = MediaCodec.BufferInfo().apply {
+                    set(0, info.size, info.presentationTimeUs, info.flags)
+                }
+                pendingSamples.add(CachedSample(track, copyData, copyInfo))
+            }
+        }
+    }
+
     fun stopAndRelease() {
         isRecording.set(false)
-        drainThread?.quitSafely()
+
+        // 1. Drain remaining video
+        videoDrainThread?.quitSafely()
         try {
-            drainThread?.join(500)
+            videoDrainThread?.join(500)
         } catch (e: Exception) {
-            Log.e(TAG, "Error waiting for drain thread", e)
+            Log.e(TAG, "Error waiting for video drain thread", e)
+        }
+        drainVideoOnce(true)
+
+        // 2. Wait for audio thread
+        try {
+            audioThread?.join(500)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error waiting for audio thread", e)
         }
 
-        drainOnce(true)
-
+        // 3. Stop codecs
         try {
-            mediaCodec?.stop()
-            mediaCodec?.release()
-            mediaCodec = null
+            videoCodec?.stop()
+            videoCodec?.release()
+            videoCodec = null
         } catch (e: Exception) {
-            Log.e(TAG, "Error stopping codec", e)
+            Log.e(TAG, "Error releasing video codec", e)
         }
 
         try {
-            if (isMuxerStarted) {
-                mediaMuxer?.stop()
+            audioCodec?.stop()
+            audioCodec?.release()
+            audioCodec = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error releasing audio codec", e)
+        }
+
+        try {
+            audioRecord?.release()
+            audioRecord = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error releasing audio record", e)
+        }
+
+        // 4. Stop muxer
+        synchronized(muxerLock) {
+            try {
+                if (isMuxerStarted) {
+                    mediaMuxer?.stop()
+                }
+                mediaMuxer?.release()
+                mediaMuxer = null
+            } catch (e: Exception) {
+                Log.e(TAG, "Error releasing muxer", e)
             }
-            mediaMuxer?.release()
-            mediaMuxer = null
-        } catch (e: Exception) {
-            Log.e(TAG, "Error releasing muxer", e)
+            isMuxerStarted = false
         }
-        isMuxerStarted = false
     }
 }

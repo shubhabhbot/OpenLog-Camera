@@ -145,6 +145,22 @@
                 android:insetBottom="0dp"
                 app:strokeColor="@color/cinema_cyan"
                 app:strokeWidth="1dp"
+                android:layout_marginEnd="6dp" />
+
+            <!-- Noise Reduction / Film Grain Mode -->
+            <Button
+                android:id="@+id/btnNoiseReduction"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:text="NR: HQ"
+                android:textColor="@color/cinema_gold"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                app:strokeColor="@color/cinema_gold"
+                app:strokeWidth="1dp"
                 android:layout_marginEnd="12dp" />
 
             <!-- Recording Timer -->

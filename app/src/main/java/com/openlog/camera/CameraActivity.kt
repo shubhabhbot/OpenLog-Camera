@@ -47,6 +47,7 @@ class CameraActivity : AppCompatActivity() {
     private lateinit var btnCurve: Button
     private lateinit var btnBitrate: Button
     private lateinit var btnCodec: Button
+    private lateinit var btnNoiseReduction: Button
 
     // Bottom Bar Buttons
     private lateinit var btnViewLog: Button
@@ -137,6 +138,7 @@ class CameraActivity : AppCompatActivity() {
         btnCurve = findViewById(R.id.btnCurve)
         btnBitrate = findViewById(R.id.btnBitrate)
         btnCodec = findViewById(R.id.btnCodec)
+        btnNoiseReduction = findViewById(R.id.btnNoiseReduction)
 
         btnViewLog = findViewById(R.id.btnViewLog)
         btnExp = findViewById(R.id.btnExp)
@@ -472,6 +474,24 @@ class CameraActivity : AppCompatActivity() {
                     btnCodec.text = config.codecFormat.shortName
                     dialog.dismiss()
                     Toast.makeText(this, "Codec: ${config.codecFormat.displayName}", Toast.LENGTH_SHORT).show()
+                }
+                .show()
+        }
+
+        // 8. Noise Reduction / Grain Mode Selector Dialog
+        btnNoiseReduction.setOnClickListener {
+            val config = cameraEngine?.config ?: return@setOnClickListener
+            val options = CinemaNoiseReduction.values().map { it.displayName }.toTypedArray()
+            val currentIdx = CinemaNoiseReduction.values().indexOf(config.noiseReduction)
+
+            AlertDialog.Builder(this)
+                .setTitle("Select Noise Reduction / Grain Mode")
+                .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                    config.noiseReduction = CinemaNoiseReduction.values()[which]
+                    btnNoiseReduction.text = config.noiseReduction.shortName
+                    cameraEngine?.refreshStream()
+                    dialog.dismiss()
+                    Toast.makeText(this, "Noise Reduction: ${config.noiseReduction.displayName}", Toast.LENGTH_SHORT).show()
                 }
                 .show()
         }

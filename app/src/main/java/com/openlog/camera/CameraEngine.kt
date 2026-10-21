@@ -332,10 +332,29 @@ class CameraEngine(
             Log.w(TAG, "FPS setting error: ${e.message}")
         }
 
-        // 5. Clean film profile (prevent OEM edge enhancement haloing)
+        // 5. Film-grade ISP Denoising & Edge Tuning (Clean shadows matching MotionCam)
         try {
-            builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
-            builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
+            val nrModes = chars?.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: intArrayOf()
+            val targetMode = config.noiseReduction.mode
+            val effectiveNr = if (nrModes.contains(targetMode)) {
+                targetMode
+            } else if (nrModes.contains(CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)) {
+                CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
+            } else if (nrModes.contains(CameraMetadata.NOISE_REDUCTION_MODE_FAST)) {
+                CameraMetadata.NOISE_REDUCTION_MODE_FAST
+            } else {
+                CameraMetadata.NOISE_REDUCTION_MODE_OFF
+            }
+            builder.set(CaptureRequest.NOISE_REDUCTION_MODE, effectiveNr)
+
+            // Natural edge profile without artificial sharpening halo
+            val edgeModes = chars?.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: intArrayOf()
+            val effectiveEdge = if (edgeModes.contains(CameraMetadata.EDGE_MODE_FAST)) {
+                CameraMetadata.EDGE_MODE_FAST
+            } else {
+                CameraMetadata.EDGE_MODE_OFF
+            }
+            builder.set(CaptureRequest.EDGE_MODE, effectiveEdge)
         } catch (e: Exception) {
             Log.w(TAG, "Noise reduction setting error: ${e.message}")
         }
