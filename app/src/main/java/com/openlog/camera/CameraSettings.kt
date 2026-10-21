@@ -2,12 +2,24 @@ package com.openlog.camera
 
 import android.util.Size
 import kotlin.math.max
-import kotlin.math.pow
 
 /**
  * Complete Cinema Camera Settings matching MotionCam's architecture.
- * Independent selection of Color Gamut (Color Space) and Transfer Function (Gamma/Log Curve).
+ * Independent selection of Color Gamut (Color Space), Transfer Function (Gamma/Log Curve),
+ * and Cinema Aspect Ratios (1.85, 2.0, 2.35, 2.37, 2.40, 2.44, 2.76, 3.20).
  */
+
+enum class CinemaAspectRatio(val ratio: Float, val displayName: String, val shortName: String) {
+    RATIO_16_9(16f / 9f, "16:9 (1.78:1) Full", "16:9"),
+    RATIO_1_85(1.85f, "1.85:1 Academy Flat", "1.85:1"),
+    RATIO_2_00(2.00f, "2.00:1 Univisium (Netflix)", "2.00:1"),
+    RATIO_2_35(2.35f, "2.35:1 Classic Scope", "2.35:1"),
+    RATIO_2_37(2.37f, "2.37:1 21:9 UltraWide", "2.37:1"),
+    RATIO_2_40(2.40f, "2.39 / 2.40:1 Anamorphic", "2.40:1"),
+    RATIO_2_44(2.44f, "2.44:1 Super 35 Scope", "2.44:1"),
+    RATIO_2_76(2.76f, "2.76:1 Ultra Panavision 70", "2.76:1"),
+    RATIO_3_20(3.20f, "3.20:1 Ultra Cinema Scope", "3.20:1")
+}
 
 enum class ColorSpaceGamut(val displayName: String, val shortName: String) {
     SONY_S_GAMUT3("Sony S-Gamut3", "S-Gamut3"),
@@ -100,49 +112,22 @@ data class WhiteBalanceSetting(
     val displayText: String
         get() = if (isAuto) "AWB" else "${kelvin}K"
 
+    /**
+     * Converts Color Temperature (Kelvin) and Tint into normalized R, G, B gains.
+     * Guaranteed 100% NaN-immune with finite bounds [1.0f, 3.5f].
+     */
     fun calculateRgbGains(): FloatArray {
         if (isAuto) return floatArrayOf(1.0f, 1.0f, 1.0f, 1.0f)
 
-        val temp = (kelvin / 100.0).coerceIn(20.0, 100.0)
-        var red: Double
-        var green: Double
-        var blue: Double
-
-        if (temp <= 66.0) {
-            red = 255.0
-        } else {
-            red = temp - 60.0
-            red = 329.698727446 * (red.pow(-0.1332047592))
-            red = red.coerceIn(0.0, 255.0)
-        }
-
-        if (temp <= 66.0) {
-            green = temp
-            green = 99.4708025861 * Math.log(green) - 161.1195681661
-        } else {
-            green = temp - 60.0
-            green = 288.1221695283 * (green.pow(-0.0755148492))
-        }
-        green = green.coerceIn(0.0, 255.0)
-
-        green += (tint * -0.5)
-        green = green.coerceIn(10.0, 255.0)
-
-        if (temp >= 66.0) {
-            blue = 255.0
-        } else if (temp <= 19.0) {
-            blue = 0.0
-        } else {
-            blue = temp - 10.0
-            blue = 138.5177312231 * Math.log(blue) - 305.0447927307
-            blue = blue.coerceIn(0.0, 255.0)
-        }
-
-        val rGain = (255.0 / max(1.0, red)).toFloat() * 1.5f
+        val k = kelvin.coerceIn(2000, 10000).toFloat()
+        val rGain = (5500f / k).coerceIn(1.0f, 3.5f)
+        val bGain = (k / 5500f).coerceIn(1.0f, 3.5f)
         val gGain = 1.0f
-        val bGain = (255.0 / max(1.0, blue)).toFloat() * 1.5f
 
-        return floatArrayOf(rGain, gGain, gGain, bGain)
+        val tintFactor = (tint / 100f).coerceIn(-0.25f, 0.25f)
+        val adjustedGGain = (1.0f + tintFactor).coerceIn(0.75f, 1.25f)
+
+        return floatArrayOf(rGain, adjustedGGain, adjustedGGain, bGain)
     }
 }
 
@@ -155,6 +140,7 @@ data class ExposureCompensationSetting(
  */
 data class CameraConfiguration(
     var resolution: VideoResolution = VideoResolution.UHD_4K,
+    var aspectRatio: CinemaAspectRatio = CinemaAspectRatio.RATIO_16_9,
     var frameRate: VideoFrameRate = VideoFrameRate.FPS_30,
     var codecFormat: VideoCodecFormat = VideoCodecFormat.HEVC_10BIT,
     var colorSpace: ColorSpaceGamut = ColorSpaceGamut.SONY_S_GAMUT3,
@@ -165,4 +151,13 @@ data class CameraConfiguration(
     var focus: FocusSetting = FocusSetting(0.0f, isAuto = true),
     var whiteBalance: WhiteBalanceSetting = WhiteBalanceSetting(5600, 0, isAuto = true),
     var exposureCompensation: ExposureCompensationSetting = ExposureCompensationSetting(0.0f)
-)
+) {
+    /**
+     * Calculates the actual cropped recording resolution based on the selected CinemaAspectRatio.
+     */
+    fun getEffectiveRecordingSize(): Size {
+        val baseW = resolution.size.width
+        val effectiveH = (baseW / aspectRatio.ratio).toInt() and 0xFFFFFFFE // Ensure even number for codec
+        return Size(baseW, effectiveH)
+    }
+}

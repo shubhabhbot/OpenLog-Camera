@@ -41,6 +41,8 @@ class CameraEngine(
         private set
     var characteristics: CameraCharacteristics? = null
         private set
+    var sensorOrientation: Int = 90
+        private set
 
     // Configuration Model
     val config = CameraConfiguration()
@@ -111,6 +113,7 @@ class CameraEngine(
         previewSurface = surface
         cameraId = findPrimaryCameraId()
         characteristics = cameraManager.getCameraCharacteristics(cameraId)
+        sensorOrientation = characteristics?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
 
         try {
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
@@ -217,76 +220,108 @@ class CameraEngine(
 
     /**
      * Applies full configuration state to the CaptureRequest.
+     * Wrapped in granular try-catch blocks to prevent hardware HAL exceptions.
      */
     fun applyConfiguration(builder: CaptureRequest.Builder) {
         val chars = characteristics
 
         // 1. Exposure Mode (Auto vs Manual)
-        if (config.shutter.isAuto && config.iso.isAuto) {
-            builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-            // EV compensation
-            chars?.let {
-                val evRange = it.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: Range(0, 0)
-                val evStep = it.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP) ?: Rational(1, 1)
-                val stepVal = evStep.toFloat()
-                if (stepVal > 0f) {
-                    val idx = (config.exposureCompensation.evStep / stepVal).toInt().coerceIn(evRange.lower, evRange.upper)
-                    builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, idx)
+        try {
+            if (config.shutter.isAuto && config.iso.isAuto) {
+                builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+                chars?.let {
+                    val evRange = it.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: Range(0, 0)
+                    val evStep = it.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP) ?: Rational(1, 1)
+                    val stepVal = evStep.toFloat()
+                    if (stepVal > 0f) {
+                        val idx = (config.exposureCompensation.evStep / stepVal).toInt().coerceIn(evRange.lower, evRange.upper)
+                        builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, idx)
+                    }
+                }
+            } else {
+                builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+
+                val shutterNs = config.shutter.nanoseconds
+                val expRange = chars?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+                if (expRange != null) {
+                    builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterNs.coerceIn(expRange.lower, expRange.upper))
+                } else {
+                    builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterNs)
+                }
+
+                val isoVal = config.iso.value
+                val isoRange = chars?.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+                if (isoRange != null) {
+                    builder.set(CaptureRequest.SENSOR_SENSITIVITY, isoVal.coerceIn(isoRange.lower, isoRange.upper))
+                } else {
+                    builder.set(CaptureRequest.SENSOR_SENSITIVITY, isoVal)
                 }
             }
-        } else {
-            builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
-
-            val shutterNs = config.shutter.nanoseconds
-            val expRange = chars?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
-            if (expRange != null) {
-                builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterNs.coerceIn(expRange.lower, expRange.upper))
-            } else {
-                builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, shutterNs)
-            }
-
-            val isoVal = config.iso.value
-            val isoRange = chars?.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
-            if (isoRange != null) {
-                builder.set(CaptureRequest.SENSOR_SENSITIVITY, isoVal.coerceIn(isoRange.lower, isoRange.upper))
-            } else {
-                builder.set(CaptureRequest.SENSOR_SENSITIVITY, isoVal)
-            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Exposure setting error: ${e.message}")
         }
 
         // 2. Focus Mode (Auto vs Manual)
-        if (config.focus.isAuto) {
-            builder.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
-        } else {
-            builder.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
-            val minFocus = chars?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 10.0f
-            val dist = config.focus.distanceDiopters.coerceIn(0.0f, minFocus)
-            builder.set(CaptureRequest.LENS_FOCUS_DISTANCE, dist)
+        try {
+            if (config.focus.isAuto) {
+                builder.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            } else {
+                builder.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+                val minFocus = chars?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 10.0f
+                val dist = config.focus.distanceDiopters.coerceIn(0.0f, minFocus)
+                builder.set(CaptureRequest.LENS_FOCUS_DISTANCE, dist)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Focus setting error: ${e.message}")
         }
 
-        // 3. White Balance (Auto vs Manual Kelvin/Tint)
-        if (config.whiteBalance.isAuto) {
-            builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
-            builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_FAST)
-        } else {
-            builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_OFF)
-            builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
-
-            val gains = config.whiteBalance.calculateRgbGains()
-            builder.set(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(gains[0], gains[1], gains[2], gains[3]))
+        // 3. White Balance (Crash-immune with automatic preset fallback)
+        try {
+            if (config.whiteBalance.isAuto) {
+                builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
+                builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_FAST)
+            } else {
+                val gains = config.whiteBalance.calculateRgbGains()
+                try {
+                    builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_OFF)
+                    builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
+                    builder.set(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(gains[0], gains[1], gains[2], gains[3]))
+                } catch (e: Exception) {
+                    // Fallback to closest standard AWB preset if manual gains aren't supported on this HAL
+                    val k = config.whiteBalance.kelvin
+                    val preset = when {
+                        k <= 3500 -> CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT
+                        k <= 4500 -> CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT
+                        k <= 6000 -> CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT
+                        k <= 7000 -> CameraMetadata.CONTROL_AWB_MODE_CLOUDY
+                        else -> CameraMetadata.CONTROL_AWB_MODE_SHADE
+                    }
+                    builder.set(CaptureRequest.CONTROL_AWB_MODE, preset)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "White balance setting error: ${e.message}")
         }
 
         // 4. Target Frame Rate
-        val fps = config.frameRate.fps
-        val fpsRanges = chars?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()
-        val matchRange = fpsRanges.firstOrNull { it.upper == fps && it.lower == fps }
-            ?: fpsRanges.firstOrNull { it.upper == fps }
-            ?: Range(fps, fps)
-        builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, matchRange)
+        try {
+            val fps = config.frameRate.fps
+            val fpsRanges = chars?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()
+            val matchRange = fpsRanges.firstOrNull { it.upper == fps && it.lower == fps }
+                ?: fpsRanges.firstOrNull { it.upper == fps }
+                ?: Range(fps, fps)
+            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, matchRange)
+        } catch (e: Exception) {
+            Log.w(TAG, "FPS setting error: ${e.message}")
+        }
 
         // 5. Clean film profile (prevent OEM edge enhancement haloing)
-        builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
-        builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
+        try {
+            builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
+            builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
+        } catch (e: Exception) {
+            Log.w(TAG, "Noise reduction setting error: ${e.message}")
+        }
     }
 
     /**
