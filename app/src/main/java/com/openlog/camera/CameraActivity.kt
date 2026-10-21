@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Matrix
-import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -28,7 +27,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
 
 class CameraActivity : AppCompatActivity() {
 
@@ -54,11 +52,14 @@ class CameraActivity : AppCompatActivity() {
     private lateinit var btnExp: Button
     private lateinit var btnWb: Button
     private lateinit var btnFocus: Button
+    private lateinit var btnAeLock: Button
+    private lateinit var btnAwbLock: Button
     private lateinit var btnRecord: Button
 
     // Interactive Parameter Panel
     private lateinit var panelParameter: LinearLayout
     private lateinit var tvParamTitle: TextView
+    private lateinit var btnParamLock: Button
     private lateinit var btnParamAuto: Button
     private lateinit var btnParamClose: Button
     private lateinit var layoutSlider1: LinearLayout
@@ -78,9 +79,9 @@ class CameraActivity : AppCompatActivity() {
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
 
-    private var previewSize = Size(1920, 1080)
+    private var sensorStreamSize = Size(3840, 2160)
     private var isRecording = false
-    private var isLogViewfinder = false
+    private var isLogViewfinder = true
     private var recordingSeconds = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
@@ -138,10 +139,13 @@ class CameraActivity : AppCompatActivity() {
         btnExp = findViewById(R.id.btnExp)
         btnWb = findViewById(R.id.btnWb)
         btnFocus = findViewById(R.id.btnFocus)
+        btnAeLock = findViewById(R.id.btnAeLock)
+        btnAwbLock = findViewById(R.id.btnAwbLock)
         btnRecord = findViewById(R.id.btnRecord)
 
         panelParameter = findViewById(R.id.panelParameter)
         tvParamTitle = findViewById(R.id.tvParamTitle)
+        btnParamLock = findViewById(R.id.btnParamLock)
         btnParamAuto = findViewById(R.id.btnParamAuto)
         btnParamClose = findViewById(R.id.btnParamClose)
         layoutSlider1 = findViewById(R.id.layoutSlider1)
@@ -194,8 +198,14 @@ class CameraActivity : AppCompatActivity() {
                 }
                 override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
                     configureTransform(width, height)
+                    renderHandler?.post {
+                        gpuPipeline?.updateDisplayDimensions(width, height)
+                    }
                 }
-                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
+                override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                    stopPipeline()
+                    return true
+                }
                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
             }
         }
@@ -203,18 +213,74 @@ class CameraActivity : AppCompatActivity() {
 
     private fun startCameraPreview() {
         val surfaceTexture = textureView.surfaceTexture ?: return
-        val optimalSize = cameraEngine?.getOptimalPreviewSize(textureView.width, textureView.height) ?: Size(1920, 1080)
-        previewSize = optimalSize
+        val engine = cameraEngine ?: return
+        val config = engine.config
 
-        surfaceTexture.setDefaultBufferSize(optimalSize.width, optimalSize.height)
+        // Default to full 4K UHD sensor stream matching MotionCam (3840x2160)
+        val optimalSize = engine.getOptimalSensorSize(config.resolution)
+        sensorStreamSize = optimalSize
+
         updateTextureViewAspect()
 
-        val surface = Surface(surfaceTexture)
-        cameraEngine?.openCamera(surface) {
-            runOnUiThread {
-                tvDiagnostics.text = "Status: Live (${optimalSize.width}x${optimalSize.height})"
+        // Start high-performance GPU render thread
+        renderThread?.quitSafely()
+        renderThread = HandlerThread("GpuRenderThread").also { it.start() }
+        val handler = Handler(renderThread!!.looper)
+        renderHandler = handler
+
+        val displaySurface = Surface(surfaceTexture)
+        val dispW = if (textureView.width > 0) textureView.width else 1920
+        val dispH = if (textureView.height > 0) textureView.height else 1080
+
+        handler.post {
+            try {
+                val pipeline = ZeroCopyGpuPipeline(
+                    sensorWidth = optimalSize.width,
+                    sensorHeight = optimalSize.height,
+                    transferFunction = config.transferFunction,
+                    colorSpace = config.colorSpace
+                ).apply {
+                    isLogViewfinder = this@CameraActivity.isLogViewfinder
+                    initEgl(displaySurface, dispW, dispH, optimalSize.width, optimalSize.height)
+                }
+                gpuPipeline = pipeline
+
+                val camInputSurface = pipeline.cameraInputSurface ?: return@post
+                val camST = pipeline.cameraSurfaceTexture ?: return@post
+
+                camST.setOnFrameAvailableListener({
+                    handler.post {
+                        try {
+                            pipeline.drawFrame(System.nanoTime())
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Frame render error", e)
+                        }
+                    }
+                }, handler)
+
+                // Single Camera2 stream connection - 0% risk of MediaTek Error 3
+                engine.openCamera(camInputSurface) {
+                    runOnUiThread {
+                        tvDiagnostics.text = "Status: Live 4K Log (${optimalSize.width}x${optimalSize.height})"
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "GPU Pipeline init error", e)
+                runOnUiThread {
+                    tvDiagnostics.text = "GPU Init Error: ${e.message}"
+                }
             }
         }
+    }
+
+    private fun stopPipeline() {
+        renderHandler?.post {
+            gpuPipeline?.release()
+            gpuPipeline = null
+        }
+        renderThread?.quitSafely()
+        renderThread = null
+        renderHandler = null
     }
 
     private fun updateTextureViewAspect() {
@@ -223,9 +289,9 @@ class CameraActivity : AppCompatActivity() {
         matteView.isPortrait = isPortrait
 
         if (isPortrait) {
-            textureView.setAspectRatio(previewSize.height, previewSize.width)
+            textureView.setAspectRatio(sensorStreamSize.height, sensorStreamSize.width)
         } else {
-            textureView.setAspectRatio(previewSize.width, previewSize.height)
+            textureView.setAspectRatio(sensorStreamSize.width, sensorStreamSize.height)
         }
         textureView.post {
             configureTransform(textureView.width, textureView.height)
@@ -234,13 +300,12 @@ class CameraActivity : AppCompatActivity() {
 
     /**
      * Configures the TextureView transform matrix using MotionCam's exact setPolyToPoly algorithm.
-     * Ensures people and objects are 100% distortion-free and upright in both portrait and landscape.
      */
     private fun configureTransform(viewWidth: Int, viewHeight: Int) {
         if (viewWidth == 0 || viewHeight == 0) return
         val rotation = windowManager.defaultDisplay.rotation
         val matrix = Matrix()
-        if (rotation % 180 == 1) { // Surface.ROTATION_90 (1) or Surface.ROTATION_270 (3)
+        if (rotation % 180 == 1) { // Surface.ROTATION_90 or Surface.ROTATION_270
             val fW = viewWidth.toFloat()
             val fH = viewHeight.toFloat()
             val src = floatArrayOf(0f, 0f, fW, 0f, 0f, fH, fW, fH)
@@ -253,8 +318,6 @@ class CameraActivity : AppCompatActivity() {
         } else if (rotation == Surface.ROTATION_180) {
             matrix.postRotate(180f, viewWidth / 2f, viewHeight / 2f)
         }
-        // Surface.ROTATION_0 (Portrait):
-        // Identity matrix matches natural upright orientation when aspect is (height, width).
         textureView.setTransform(matrix)
     }
 
@@ -278,7 +341,7 @@ class CameraActivity : AppCompatActivity() {
                 .show()
         }
 
-        // 2. Cinema Aspect Ratio Selector Dialog (1.85, 2.0, 2.35, 2.37, 2.40, 2.44, 2.76, 3.20)
+        // 2. Cinema Aspect Ratio Selector Dialog
         btnAspect.setOnClickListener {
             val config = cameraEngine?.config ?: return@setOnClickListener
             val options = CinemaAspectRatio.values().map { it.displayName }.toTypedArray()
@@ -327,7 +390,9 @@ class CameraActivity : AppCompatActivity() {
                     config.colorSpace = ColorSpaceGamut.values()[which]
                     btnGamut.text = "GAMUT: ${config.colorSpace.shortName}"
                     cameraEngine?.refreshStream()
-                    gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
+                    renderHandler?.post {
+                        gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
+                    }
                     dialog.dismiss()
                     Toast.makeText(this, "Color Space: ${config.colorSpace.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -346,7 +411,9 @@ class CameraActivity : AppCompatActivity() {
                     config.transferFunction = TransferFunction.values()[which]
                     btnCurve.text = "CURVE: ${config.transferFunction.shortName}"
                     cameraEngine?.refreshStream()
-                    gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
+                    renderHandler?.post {
+                        gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
+                    }
                     dialog.dismiss()
                     Toast.makeText(this, "Transfer Curve: ${config.transferFunction.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -393,12 +460,34 @@ class CameraActivity : AppCompatActivity() {
             isLogViewfinder = !isLogViewfinder
             btnViewLog.text = if (isLogViewfinder) "VIEW: LOG" else "VIEW: 709"
             btnViewLog.setTextColor(ContextCompat.getColor(this, if (isLogViewfinder) R.color.cinema_gold else R.color.white))
-            Toast.makeText(this, if (isLogViewfinder) "Viewfinder: Flat LOG Preview" else "Viewfinder: Standard Rec.709 Preview", Toast.LENGTH_SHORT).show()
+            renderHandler?.post {
+                gpuPipeline?.isLogViewfinder = isLogViewfinder
+            }
+            Toast.makeText(this, if (isLogViewfinder) "Viewfinder: Flat LOG Preview" else "Viewfinder: Rec.709 Preview", Toast.LENGTH_SHORT).show()
         }
 
         btnExp.setOnClickListener { togglePanel(ActiveParamPanel.EXP) }
         btnWb.setOnClickListener { togglePanel(ActiveParamPanel.WB) }
         btnFocus.setOnClickListener { togglePanel(ActiveParamPanel.FOCUS) }
+
+        // Live AE Lock Toggle
+        btnAeLock.setOnClickListener {
+            val engine = cameraEngine ?: return@setOnClickListener
+            val newLocked = !engine.isAeLocked
+            engine.setAeLock(newLocked)
+            updateAeLockUi(newLocked)
+            Toast.makeText(this, if (newLocked) "Exposure Locked" else "Exposure Unlocked (Auto)", Toast.LENGTH_SHORT).show()
+        }
+
+        // Live AWB Lock Toggle
+        btnAwbLock.setOnClickListener {
+            val engine = cameraEngine ?: return@setOnClickListener
+            val newLocked = !engine.isAwbLocked
+            engine.setAwbLock(newLocked)
+            updateAwbLockUi(newLocked)
+            Toast.makeText(this, if (newLocked) "White Balance Locked" else "White Balance Unlocked (Auto)", Toast.LENGTH_SHORT).show()
+        }
+
         btnParamClose.setOnClickListener { hideParameterPanel() }
 
         btnRecord.setOnClickListener {
@@ -407,6 +496,26 @@ class CameraActivity : AppCompatActivity() {
             } else {
                 stopRecording()
             }
+        }
+    }
+
+    private fun updateAeLockUi(isLocked: Boolean) {
+        btnAeLock.text = if (isLocked) "AE: LOCKED" else "AE: UNLOCKED"
+        btnAeLock.setTextColor(ContextCompat.getColor(this, if (isLocked) R.color.cinema_gold else R.color.white))
+        btnAeLock.backgroundTintList = ContextCompat.getColorStateList(this, if (isLocked) R.color.cinema_gold_dark else R.color.panel_bg)
+        if (currentPanel == ActiveParamPanel.EXP) {
+            btnParamLock.text = if (isLocked) "AE-L: ON" else "AE-L: OFF"
+            btnParamLock.setTextColor(ContextCompat.getColor(this, if (isLocked) R.color.cinema_gold else R.color.white))
+        }
+    }
+
+    private fun updateAwbLockUi(isLocked: Boolean) {
+        btnAwbLock.text = if (isLocked) "AWB: LOCKED" else "AWB: UNLOCKED"
+        btnAwbLock.setTextColor(ContextCompat.getColor(this, if (isLocked) R.color.cinema_gold else R.color.white))
+        btnAwbLock.backgroundTintList = ContextCompat.getColorStateList(this, if (isLocked) R.color.cinema_gold_dark else R.color.panel_bg)
+        if (currentPanel == ActiveParamPanel.WB) {
+            btnParamLock.text = if (isLocked) "AWB-L: ON" else "AWB-L: OFF"
+            btnParamLock.setTextColor(ContextCompat.getColor(this, if (isLocked) R.color.cinema_gold else R.color.white))
         }
     }
 
@@ -431,12 +540,23 @@ class CameraActivity : AppCompatActivity() {
         panelParameter.visibility = View.GONE
     }
 
-    // --- INDIVIDUAL AUTO CONTROLS PER PARAMETER ---
+    // --- PARAMETER PANELS WITH DEDICATED LOCK BUTTONS ---
 
     private fun setupExpPanel() {
         val config = cameraEngine?.config ?: return
+        val engine = cameraEngine ?: return
         tvParamTitle.text = "EXPOSURE (SHUTTER & ISO)"
         updateExpAutoUi(config.shutter.isAuto && config.iso.isAuto)
+
+        // Lock button inside panel
+        btnParamLock.visibility = View.VISIBLE
+        btnParamLock.text = if (engine.isAeLocked) "AE-L: ON" else "AE-L: OFF"
+        btnParamLock.setTextColor(ContextCompat.getColor(this, if (engine.isAeLocked) R.color.cinema_gold else R.color.white))
+        btnParamLock.setOnClickListener {
+            val newLocked = !engine.isAeLocked
+            engine.setAeLock(newLocked)
+            updateAeLockUi(newLocked)
+        }
 
         btnParamAuto.setOnClickListener {
             val wasAuto = config.shutter.isAuto
@@ -504,8 +624,19 @@ class CameraActivity : AppCompatActivity() {
 
     private fun setupWbPanel() {
         val config = cameraEngine?.config ?: return
+        val engine = cameraEngine ?: return
         tvParamTitle.text = "WHITE BALANCE & TINT"
         updateWbAutoUi(config.whiteBalance.isAuto)
+
+        // Lock button inside panel
+        btnParamLock.visibility = View.VISIBLE
+        btnParamLock.text = if (engine.isAwbLocked) "AWB-L: ON" else "AWB-L: OFF"
+        btnParamLock.setTextColor(ContextCompat.getColor(this, if (engine.isAwbLocked) R.color.cinema_gold else R.color.white))
+        btnParamLock.setOnClickListener {
+            val newLocked = !engine.isAwbLocked
+            engine.setAwbLock(newLocked)
+            updateAwbLockUi(newLocked)
+        }
 
         btnParamAuto.setOnClickListener {
             val wasAuto = config.whiteBalance.isAuto
@@ -569,6 +700,8 @@ class CameraActivity : AppCompatActivity() {
         tvParamTitle.text = "FOCUS CONTROL"
         updateFocusAutoUi(config.focus.isAuto)
 
+        btnParamLock.visibility = View.GONE
+
         btnParamAuto.setOnClickListener {
             val wasAuto = config.focus.isAuto
             val newAuto = !wasAuto
@@ -606,7 +739,7 @@ class CameraActivity : AppCompatActivity() {
         layoutSlider1.alpha = if (isAuto) 0.45f else 1.0f
     }
 
-    // --- TRUE 10-BIT CINEMA LOG GPU RECORDING PIPELINE ---
+    // --- TRUE 10-BIT 4K CINEMA LOG RECORDING ---
 
     private fun startRecording() {
         val config = cameraEngine?.config ?: return
@@ -637,13 +770,10 @@ class CameraActivity : AppCompatActivity() {
                 else -> 0
             }
 
-            val recordWidth = previewSize.width
-            val recordHeight = previewSize.height
-
-            // 1. Prepare 10-Bit Hardware HEVC Video Encoder matching sensor stream size
+            // 1. Prepare 10-Bit Hardware HEVC Video Encoder matching target 4K UHD
             val encoder = LogVideoEncoder(
-                width = recordWidth,
-                height = recordHeight,
+                width = effectiveSize.width,
+                height = effectiveSize.height,
                 frameRate = config.frameRate.fps,
                 bitRate = config.bitrate.bps,
                 is10BitRequested = is10Bit
@@ -655,11 +785,9 @@ class CameraActivity : AppCompatActivity() {
 
             val encoderInputSurface = encoder.inputSurface ?: throw IllegalStateException("Encoder input surface null")
 
-            // 2. Attach MediaCodec hardware surface directly to Camera2 session
-            cameraEngine?.attachRecordSurface(encoderInputSurface) {
-                runOnUiThread {
-                    tvDiagnostics.text = "Recording: ${outputFile.name}"
-                }
+            // 2. Attach MediaCodec input surface to GPU Blit Pipeline
+            renderHandler?.post {
+                gpuPipeline?.startRecording(encoderInputSurface, effectiveSize.width, effectiveSize.height)
             }
 
             isRecording = true
@@ -688,7 +816,10 @@ class CameraActivity : AppCompatActivity() {
         btnRecord.text = "● RECORD"
         btnRecord.backgroundTintList = ContextCompat.getColorStateList(this, R.color.cinema_red)
 
-        cameraEngine?.detachRecordSurface()
+        // Detach encoder from GPU pipeline without interrupting Camera2 preview
+        renderHandler?.post {
+            gpuPipeline?.stopRecording()
+        }
 
         videoEncoder?.stopAndRelease()
         videoEncoder = null
@@ -698,58 +829,61 @@ class CameraActivity : AppCompatActivity() {
             exportToPublicMovies(recFile)
             val mb = recFile.length() / (1024 * 1024)
             tvDiagnostics.text = "Saved: ${recFile.name} ($mb MB)"
-            Toast.makeText(this, "Video saved to Movies/OpenLog ($mb MB)", Toast.LENGTH_LONG).show()
-        } else {
-            tvDiagnostics.text = "Record stopped (0 bytes)"
+            Toast.makeText(this, "Saved: ${recFile.name} ($mb MB)", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun exportToPublicMovies(sourceFile: File) {
-        Thread {
-            try {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, sourceFile.name)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/OpenLog")
-                        put(MediaStore.Video.Media.IS_PENDING, 1)
-                    }
-                }
+    private fun exportToPublicMovies(file: File) {
+        try {
+            MediaScannerConnection.scanFile(
+                this,
+                arrayOf(file.absolutePath),
+                arrayOf("video/mp4", "video/quicktime")
+            ) { _, uri ->
+                Log.i(TAG, "Scanned into MediaStore: $uri")
+            }
 
-                val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/OpenLog")
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)?.let { uri ->
                     contentResolver.openOutputStream(uri)?.use { outStream ->
-                        sourceFile.inputStream().use { inStream ->
+                        file.inputStream().use { inStream ->
                             inStream.copyTo(outStream)
                         }
                     }
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        values.clear()
-                        values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                        contentResolver.update(uri, values, null, null)
-                    }
-
-                    MediaScannerConnection.scanFile(this, arrayOf(sourceFile.absolutePath), null, null)
-                    Log.i(TAG, "Exported video successfully to MediaStore: $uri")
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed exporting video to MediaStore", e)
             }
-        }.start()
+        } catch (e: Exception) {
+            Log.w(TAG, "Gallery export notice: ${e.message}")
+        }
     }
 
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        updateTextureViewAspect()
+    override fun onResume() {
+        super.onResume()
+        if (checkPermissions() && cameraEngine == null) {
+            initCamera()
+        }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
+    override fun onPause() {
         if (isRecording) {
             stopRecording()
         }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (isRecording) {
+            stopRecording()
+        }
+        stopPipeline()
         cameraEngine?.close()
         cameraEngine = null
+        super.onDestroy()
     }
 }

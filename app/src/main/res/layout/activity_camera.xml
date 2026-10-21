@@ -218,6 +218,23 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
+            <!-- Param Lock button (Lock Exposure / Lock AWB) -->
+            <Button
+                android:id="@+id/btnParamLock"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:layout_toStartOf="@id/btnParamAuto"
+                android:text="LOCK: OFF"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                app:strokeColor="#555555"
+                app:strokeWidth="1dp"
+                android:layout_marginEnd="8dp" />
+
             <!-- Clear Individual AUTO button -->
             <Button
                 android:id="@+id/btnParamAuto"
@@ -385,6 +402,36 @@
             android:text="FOCUS"
             android:textColor="#FFFFFF"
             android:textSize="11sp"
+            android:textStyle="bold"
+            app:strokeColor="#555555"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:layout_marginEnd="6dp" />
+
+        <!-- AE Lock Button (Works live before and during recording) -->
+        <Button
+            android:id="@+id/btnAeLock"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:text="AE: UNLOCKED"
+            android:textColor="#CCCCCC"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            app:strokeColor="#555555"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:layout_marginEnd="6dp" />
+
+        <!-- AWB Lock Button (Works live before and during recording) -->
+        <Button
+            android:id="@+id/btnAwbLock"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:text="AWB: UNLOCKED"
+            android:textColor="#CCCCCC"
+            android:textSize="10sp"
             android:textStyle="bold"
             app:strokeColor="#555555"
             android:insetTop="0dp"

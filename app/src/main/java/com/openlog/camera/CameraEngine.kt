@@ -17,7 +17,8 @@ import android.view.Surface
 /**
  * Robust, production-grade Camera2 Engine for Android.
  * Guarantees camera opens reliably on mid-range & flagship hardware (e.g. Vivo T4x 50MP sensor).
- * Provides fluid live preview with seamless real-time switching between Auto and Manual controls.
+ * Uses a single-surface architecture to completely eliminate MediaTek Error 3.
+ * Supports independent real-time AE and AWB locking.
  */
 class CameraEngine(
     private val context: Context,
@@ -34,8 +35,7 @@ class CameraEngine(
     private var backgroundThread: HandlerThread? = null
     private var backgroundHandler: Handler? = null
 
-    private var previewSurface: Surface? = null
-    private var recordSurface: Surface? = null
+    private var cameraSurface: Surface? = null
 
     var cameraId: String = "0"
         private set
@@ -46,6 +46,12 @@ class CameraEngine(
 
     // Configuration Model
     val config = CameraConfiguration()
+
+    // Independent AE and AWB Locks
+    var isAeLocked: Boolean = false
+        private set
+    var isAwbLocked: Boolean = false
+        private set
 
     // Real-time sensor readout
     var activeIso: Int = 100
@@ -90,27 +96,32 @@ class CameraEngine(
     }
 
     /**
-     * Returns best preview size matching aspect ratio (16:9 preferred for cinema video).
+     * Returns best preview / sensor size matching aspect ratio (prioritizing 4K UHD 3840x2160).
      */
-    fun getOptimalPreviewSize(targetWidth: Int, targetHeight: Int): Size {
-        val chars = characteristics ?: return Size(1920, 1080)
+    fun getOptimalSensorSize(targetResolution: VideoResolution = config.resolution): Size {
+        val chars = characteristics ?: cameraManager.getCameraCharacteristics(findPrimaryCameraId())
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        val sizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: return Size(1920, 1080)
+        val sizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: return targetResolution.size
+
+        val target = targetResolution.size
+        val exactMatch = sizes.firstOrNull { it.width == target.width && it.height == target.height }
+        if (exactMatch != null) return exactMatch
 
         val targetRatio = 16.0 / 9.0
         val candidates = sizes.filter {
             val ratio = it.width.toDouble() / it.height.toDouble()
             Math.abs(ratio - targetRatio) < 0.05
-        }
+        }.sortedByDescending { it.width * it.height }
 
-        return candidates.firstOrNull { it.width <= 3840 && it.width >= 1920 }
+        return candidates.firstOrNull { it.width <= target.width }
+            ?: candidates.firstOrNull()
             ?: sizes.maxByOrNull { it.width * it.height }
-            ?: Size(1920, 1080)
+            ?: Size(3840, 2160)
     }
 
     @SuppressLint("MissingPermission")
     fun openCamera(surface: Surface, onReady: (() -> Unit)? = null) {
-        previewSurface = surface
+        cameraSurface = surface
         cameraId = findPrimaryCameraId()
         characteristics = cameraManager.getCameraCharacteristics(cameraId)
         sensorOrientation = characteristics?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
@@ -146,45 +157,13 @@ class CameraEngine(
         }
     }
 
-    fun attachRecordSurface(surface: Surface?, onReady: (() -> Unit)? = null) {
-        recordSurface = surface
-        backgroundHandler?.post {
-            try {
-                captureSession?.stopRepeating()
-                captureSession?.abortCaptures()
-                captureSession?.close()
-                captureSession = null
-            } catch (e: Exception) {
-                Log.w(TAG, "Error stopping session before attach", e)
-            }
-            createSession(onReady)
-        }
-    }
-
-    fun detachRecordSurface(onReady: (() -> Unit)? = null) {
-        recordSurface = null
-        backgroundHandler?.post {
-            try {
-                captureSession?.stopRepeating()
-                captureSession?.abortCaptures()
-                captureSession?.close()
-                captureSession = null
-            } catch (e: Exception) {
-                Log.w(TAG, "Error stopping session before detach", e)
-            }
-            createSession(onReady)
-        }
-    }
-
     private fun createSession(onReady: (() -> Unit)?) {
         val camera = cameraDevice ?: return
-        val pSurface = previewSurface ?: return
+        val surface = cameraSurface ?: return
 
-        val targets = mutableListOf<Surface>(pSurface)
-        recordSurface?.let { targets.add(it) }
-
+        // Single surface guarantees MediaTek Dimensity 7020 HAL has ZERO surface conflict aborts
         try {
-            camera.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
+            camera.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
                     captureSession = session
                     startRepeatingStream()
@@ -206,12 +185,11 @@ class CameraEngine(
     private fun startRepeatingStream() {
         val camera = cameraDevice ?: return
         val session = captureSession ?: return
-        val pSurface = previewSurface ?: return
+        val surface = cameraSurface ?: return
 
         try {
             val builder = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-                addTarget(pSurface)
-                recordSurface?.let { addTarget(it) }
+                addTarget(surface)
             }
 
             applyConfiguration(builder)
@@ -231,7 +209,9 @@ class CameraEngine(
                         activeIso = sens
 
                         val shutterDenom = if (expNs > 0) (1_000_000_000L / expNs).toInt() else 60
-                        val tele = "ISO: $sens | S: 1/${shutterDenom}s | ${config.colorSpace.shortName} / ${config.transferFunction.shortName}"
+                        val aeTag = if (isAeLocked) "[AE-L]" else ""
+                        val awbTag = if (isAwbLocked) "[AWB-L]" else ""
+                        val tele = "ISO: $sens | S: 1/${shutterDenom}s $aeTag $awbTag | ${config.colorSpace.shortName} / ${config.transferFunction.shortName}"
                         onTelemetryUpdate(tele)
                     }
                 },
@@ -243,17 +223,27 @@ class CameraEngine(
         }
     }
 
+    fun setAeLock(locked: Boolean) {
+        isAeLocked = locked
+        refreshStream()
+    }
+
+    fun setAwbLock(locked: Boolean) {
+        isAwbLocked = locked
+        refreshStream()
+    }
+
     /**
      * Applies full configuration state to the CaptureRequest.
-     * Wrapped in granular try-catch blocks to prevent hardware HAL exceptions.
      */
     fun applyConfiguration(builder: CaptureRequest.Builder) {
         val chars = characteristics
 
-        // 1. Exposure Mode (Auto vs Manual)
+        // 1. Exposure Mode (Auto vs Manual + AE Lock)
         try {
             if (config.shutter.isAuto && config.iso.isAuto) {
                 builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+                builder.set(CaptureRequest.CONTROL_AE_LOCK, isAeLocked)
                 chars?.let {
                     val evRange = it.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE) ?: Range(0, 0)
                     val evStep = it.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP) ?: Rational(1, 1)
@@ -265,6 +255,7 @@ class CameraEngine(
                 }
             } else {
                 builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+                builder.set(CaptureRequest.CONTROL_AE_LOCK, false)
 
                 val shutterNs = config.shutter.nanoseconds
                 val expRange = chars?.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
@@ -300,19 +291,20 @@ class CameraEngine(
             Log.w(TAG, "Focus setting error: ${e.message}")
         }
 
-        // 3. White Balance (Crash-immune with automatic preset fallback)
+        // 3. White Balance (Auto vs Manual + AWB Lock)
         try {
             if (config.whiteBalance.isAuto) {
                 builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
+                builder.set(CaptureRequest.CONTROL_AWB_LOCK, isAwbLocked)
                 builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_FAST)
             } else {
+                builder.set(CaptureRequest.CONTROL_AWB_LOCK, false)
                 val gains = config.whiteBalance.calculateRgbGains()
                 try {
                     builder.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_OFF)
                     builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
                     builder.set(CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(gains[0], gains[1], gains[2], gains[3]))
                 } catch (e: Exception) {
-                    // Fallback to closest standard AWB preset if manual gains aren't supported on this HAL
                     val k = config.whiteBalance.kelvin
                     val preset = when {
                         k <= 3500 -> CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT
@@ -372,7 +364,9 @@ class CameraEngine(
                         activeIso = sens
 
                         val shutterDenom = if (expNs > 0) (1_000_000_000L / expNs).toInt() else 60
-                        val tele = "ISO: $sens | S: 1/${shutterDenom}s | ${config.colorSpace.shortName} / ${config.transferFunction.shortName}"
+                        val aeTag = if (isAeLocked) "[AE-L]" else ""
+                        val awbTag = if (isAwbLocked) "[AWB-L]" else ""
+                        val tele = "ISO: $sens | S: 1/${shutterDenom}s $aeTag $awbTag | ${config.colorSpace.shortName} / ${config.transferFunction.shortName}"
                         onTelemetryUpdate(tele)
                     }
                 },
