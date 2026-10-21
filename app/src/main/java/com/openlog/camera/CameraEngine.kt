@@ -293,7 +293,7 @@ class CameraEngine(
                         k <= 3500 -> CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT
                         k <= 4500 -> CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT
                         k <= 6000 -> CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT
-                        k <= 7000 -> CameraMetadata.CONTROL_AWB_MODE_CLOUDY
+                        k <= 7000 -> CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
                         else -> CameraMetadata.CONTROL_AWB_MODE_SHADE
                     }
                     builder.set(CaptureRequest.CONTROL_AWB_MODE, preset)

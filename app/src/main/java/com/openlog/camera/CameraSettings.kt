@@ -157,7 +157,7 @@ data class CameraConfiguration(
      */
     fun getEffectiveRecordingSize(): Size {
         val baseW = resolution.size.width
-        val effectiveH = (baseW / aspectRatio.ratio).toInt() and 0xFFFFFFFE // Ensure even number for codec
+        val effectiveH = (baseW / aspectRatio.ratio).toInt() and -2 // Ensure even number for codec
         return Size(baseW, effectiveH)
     }
 }
