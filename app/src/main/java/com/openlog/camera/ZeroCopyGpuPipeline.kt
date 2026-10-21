@@ -53,6 +53,8 @@ class ZeroCopyGpuPipeline(
     private var displayHeight = 1080
     private var recordWidth = 3840
     private var recordHeight = 2160
+    private var encoderRotationDegrees = 270
+    private var encoderCropRatio = 1.0f
 
     var isRecording = false
         private set
@@ -274,9 +276,17 @@ class ZeroCopyGpuPipeline(
         displayHeight = height
     }
 
-    fun startRecording(encoderSurface: Surface, width: Int, height: Int) {
+    fun startRecording(
+        encoderSurface: Surface,
+        width: Int,
+        height: Int,
+        rotationDegrees: Int = 270,
+        cropRatio: Float = 1.0f
+    ) {
         recordWidth = width
         recordHeight = height
+        encoderRotationDegrees = rotationDegrees
+        encoderCropRatio = cropRatio
         val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
         eglEncoderSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, encoderSurface, surfaceAttribs, 0)
         isRecording = true
@@ -384,7 +394,25 @@ class ZeroCopyGpuPipeline(
             GLES30.glUseProgram(programId)
             setupVertexAttributes()
 
-            GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
+            // Calculate upright rotated & cinema-cropped texture matrix for encoder
+            val encoderTexMatrix = FloatArray(16)
+            if (encoderRotationDegrees != 0 || encoderCropRatio != 1.0f) {
+                val transformMatrix = FloatArray(16)
+                Matrix.setIdentityM(transformMatrix, 0)
+                Matrix.translateM(transformMatrix, 0, 0.5f, 0.5f, 0f)
+                if (encoderCropRatio != 1.0f) {
+                    Matrix.scaleM(transformMatrix, 0, 1.0f, encoderCropRatio, 1.0f)
+                }
+                if (encoderRotationDegrees != 0) {
+                    Matrix.rotateM(transformMatrix, 0, encoderRotationDegrees.toFloat(), 0f, 0f, 1f)
+                }
+                Matrix.translateM(transformMatrix, 0, -0.5f, -0.5f, 0f)
+                Matrix.multiplyMM(encoderTexMatrix, 0, texMatrix, 0, transformMatrix, 0)
+            } else {
+                System.arraycopy(texMatrix, 0, encoderTexMatrix, 0, 16)
+            }
+
+            GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, encoderTexMatrix, 0)
             GLES30.glUniformMatrix3fv(uColorMatrixLoc, 1, false, gamutMat, 0)
             GLES30.glUniform1i(uFuncIdLoc, funcId)
             GLES30.glUniform1i(uApplyLogLoc, 1) // Always bake Log into the recording

@@ -11,6 +11,7 @@ import android.os.*
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
+import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
@@ -83,6 +84,7 @@ class CameraActivity : AppCompatActivity() {
     private var isRecording = false
     private var isLogViewfinder = true
     private var recordingSeconds = 0
+    private var orientationListener: OrientationEventListener? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timerRunnable = object : Runnable {
         override fun run() {
@@ -108,6 +110,7 @@ class CameraActivity : AppCompatActivity() {
 
         bindViews()
         setupListeners()
+        setupOrientationListener()
 
         if (checkPermissions()) {
             initCamera()
@@ -299,26 +302,45 @@ class CameraActivity : AppCompatActivity() {
     }
 
     /**
-     * Configures the TextureView transform matrix using MotionCam's exact setPolyToPoly algorithm.
+     * Configures the TextureView transform matrix using MotionCam's exact setPolyToPoly algorithm,
+     * fully supporting Landscape Left, Landscape Right, and upright Portrait.
      */
     private fun configureTransform(viewWidth: Int, viewHeight: Int) {
         if (viewWidth == 0 || viewHeight == 0) return
         val rotation = windowManager.defaultDisplay.rotation
         val matrix = Matrix()
-        if (rotation % 180 == 1) { // Surface.ROTATION_90 or Surface.ROTATION_270
-            val fW = viewWidth.toFloat()
-            val fH = viewHeight.toFloat()
-            val src = floatArrayOf(0f, 0f, fW, 0f, 0f, fH, fW, fH)
-            val dst = if (rotation == Surface.ROTATION_90) {
-                floatArrayOf(0f, fH, 0f, 0f, fW, fH, fW, 0f)
-            } else {
-                floatArrayOf(fW, 0f, fW, fH, 0f, 0f, 0f, fH)
+        val fW = viewWidth.toFloat()
+        val fH = viewHeight.toFloat()
+
+        when (rotation) {
+            Surface.ROTATION_90 -> {
+                val src = floatArrayOf(0f, 0f, fW, 0f, 0f, fH, fW, fH)
+                val dst = floatArrayOf(0f, fH, 0f, 0f, fW, fH, fW, 0f)
+                matrix.setPolyToPoly(src, 0, dst, 0, 4)
             }
-            matrix.setPolyToPoly(src, 0, dst, 0, 4)
-        } else if (rotation == Surface.ROTATION_180) {
-            matrix.postRotate(180f, viewWidth / 2f, viewHeight / 2f)
+            Surface.ROTATION_270 -> {
+                val src = floatArrayOf(0f, 0f, fW, 0f, 0f, fH, fW, fH)
+                val dst = floatArrayOf(fW, 0f, fW, fH, 0f, 0f, 0f, fH)
+                matrix.setPolyToPoly(src, 0, dst, 0, 4)
+            }
+            Surface.ROTATION_180 -> {
+                matrix.postRotate(180f, fW / 2f, fH / 2f)
+            }
+            Surface.ROTATION_0 -> {
+                // Portrait mode: sensor buffer is 16:9 landscape; rotate 90 deg and scale to fill
+                matrix.postRotate(90f, fW / 2f, fH / 2f)
+                if (fW > 0) {
+                    val scale = fH / fW
+                    matrix.postScale(1f / scale, scale, fW / 2f, fH / 2f)
+                }
+            }
         }
         textureView.setTransform(matrix)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateTextureViewAspect()
     }
 
     private fun setupListeners() {
@@ -762,13 +784,22 @@ class CameraActivity : AppCompatActivity() {
             val is10Bit = config.codecFormat == VideoCodecFormat.HEVC_10BIT
 
             val rotation = windowManager.defaultDisplay.rotation
-            val orientationHint = when (rotation) {
-                Surface.ROTATION_0 -> 90
-                Surface.ROTATION_90 -> 0
-                Surface.ROTATION_180 -> 270
-                Surface.ROTATION_270 -> 180
+            val displayRotationDeg = when (rotation) {
+                Surface.ROTATION_0 -> 0
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
                 else -> 0
             }
+            // Invert display rotation to align upright with MotionCam Pro baseline
+            val encoderRotation = (360 - displayRotationDeg) % 360
+
+            val targetRatio = config.aspectRatio.ratio
+            val sensorRatio = 16f / 9f
+            val cropRatio = if (targetRatio > sensorRatio) sensorRatio / targetRatio else 1.0f
+
+            // Always 0 for MediaMuxer because GPU renders pixels physically upright
+            val orientationHint = 0
 
             // 1. Prepare 10-Bit Hardware HEVC Video Encoder matching target 4K UHD
             val encoder = LogVideoEncoder(
@@ -785,9 +816,15 @@ class CameraActivity : AppCompatActivity() {
 
             val encoderInputSurface = encoder.inputSurface ?: throw IllegalStateException("Encoder input surface null")
 
-            // 2. Attach MediaCodec input surface to GPU Blit Pipeline
+            // 2. Attach MediaCodec input surface to GPU Blit Pipeline with upright rotation & cinema crop
             renderHandler?.post {
-                gpuPipeline?.startRecording(encoderInputSurface, effectiveSize.width, effectiveSize.height)
+                gpuPipeline?.startRecording(
+                    encoderInputSurface,
+                    effectiveSize.width,
+                    effectiveSize.height,
+                    rotationDegrees = encoderRotation,
+                    cropRatio = cropRatio
+                )
             }
 
             isRecording = true
@@ -877,10 +914,23 @@ class CameraActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    private fun setupOrientationListener() {
+        orientationListener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+            }
+        }
+        if (orientationListener?.canDetectOrientation() == true) {
+            orientationListener?.enable()
+        }
+    }
+
     override fun onDestroy() {
         if (isRecording) {
             stopRecording()
         }
+        orientationListener?.disable()
+        orientationListener = null
         stopPipeline()
         cameraEngine?.close()
         cameraEngine = null
