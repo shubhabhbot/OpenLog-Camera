@@ -11,6 +11,7 @@ import kotlin.math.max
 
 enum class CinemaAspectRatio(val ratio: Float, val displayName: String, val shortName: String) {
     RATIO_16_9(16f / 9f, "16:9 (1.78:1) Full", "16:9"),
+    RATIO_9_16(9f / 16f, "9:16 Vertical (Reels/Shorts)", "9:16"),
     RATIO_1_85(1.85f, "1.85:1 Academy Flat", "1.85:1"),
     RATIO_2_00(2.00f, "2.00:1 Univisium (Netflix)", "2.00:1"),
     RATIO_2_35(2.35f, "2.35:1 Classic Scope", "2.35:1"),
@@ -157,7 +158,13 @@ data class CameraConfiguration(
      */
     fun getEffectiveRecordingSize(): Size {
         val baseW = resolution.size.width
-        val effectiveH = (baseW / aspectRatio.ratio).toInt() and -2 // Ensure even number for codec
-        return Size(baseW, effectiveH)
+        val baseH = resolution.size.height
+        return if (aspectRatio == CinemaAspectRatio.RATIO_9_16) {
+            val effW = (baseH * 9 / 16) and -2
+            Size(effW, baseH)
+        } else {
+            val effectiveH = (baseW / aspectRatio.ratio).toInt() and -2 // Ensure even number for codec
+            Size(baseW, effectiveH)
+        }
     }
 }

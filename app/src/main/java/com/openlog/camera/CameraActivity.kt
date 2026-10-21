@@ -1,12 +1,15 @@
 package com.openlog.camera
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.*
+import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
 import android.view.Surface
@@ -71,6 +74,7 @@ class CameraActivity : AppCompatActivity() {
     private var cameraEngine: CameraEngine? = null
     private var videoEncoder: LogVideoEncoder? = null
     private var gpuPipeline: ZeroCopyGpuPipeline? = null
+    private var activeRecordingFile: File? = null
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
 
@@ -203,8 +207,7 @@ class CameraActivity : AppCompatActivity() {
         previewSize = optimalSize
 
         surfaceTexture.setDefaultBufferSize(optimalSize.width, optimalSize.height)
-        textureView.setAspectRatio(optimalSize.width, optimalSize.height)
-        configureTransform(textureView.width, textureView.height)
+        updateTextureViewAspect()
 
         val surface = Surface(surfaceTexture)
         cameraEngine?.openCamera(surface) {
@@ -214,9 +217,24 @@ class CameraActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateTextureViewAspect() {
+        val rotation = windowManager.defaultDisplay.rotation
+        val isPortrait = (rotation == Surface.ROTATION_0 || rotation == Surface.ROTATION_180)
+        matteView.isPortrait = isPortrait
+
+        if (isPortrait) {
+            textureView.setAspectRatio(previewSize.height, previewSize.width)
+        } else {
+            textureView.setAspectRatio(previewSize.width, previewSize.height)
+        }
+        textureView.post {
+            configureTransform(textureView.width, textureView.height)
+        }
+    }
+
     /**
      * Configures the TextureView transform matrix to eliminate sideways rotation and stretching.
-     * Ensures people and objects are 100% distortion-free in both portrait and landscape.
+     * Ensures people and objects are 100% distortion-free and upright in both portrait and landscape.
      */
     private fun configureTransform(viewWidth: Int, viewHeight: Int) {
         if (viewWidth == 0 || viewHeight == 0) return
@@ -238,16 +256,10 @@ class CameraActivity : AppCompatActivity() {
             matrix.postRotate((90 * (rotation - 2)).toFloat(), centerX, centerY)
         } else if (Surface.ROTATION_180 == rotation) {
             matrix.postRotate(180f, centerX, centerY)
-        } else if (Surface.ROTATION_0 == rotation) {
-            bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
-            matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
-            val scale = max(
-                viewWidth.toFloat() / previewSize.height,
-                viewHeight.toFloat() / previewSize.width
-            )
-            matrix.postScale(scale, scale, centerX, centerY)
-            matrix.postRotate(90f, centerX, centerY)
         }
+        // In Surface.ROTATION_0 (Portrait):
+        // Matrix is left as identity because textureView aspect ratio is (previewSize.height, previewSize.width).
+        // TextureView renders the Camera2 preview completely upright without distortion or tilt.
         textureView.setTransform(matrix)
     }
 
@@ -605,18 +617,30 @@ class CameraActivity : AppCompatActivity() {
         val config = cameraEngine?.config ?: return
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
-        val openLogDir = try {
-            val pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-            val d = File(pub, "OpenLog")
-            if (d.exists() || d.mkdirs()) d else (getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir)
-        } catch (e: Exception) {
-            getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+        val safeGamut = config.colorSpace.shortName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val safeCurve = config.transferFunction.shortName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val safeAspect = config.aspectRatio.shortName.replace(":", "x").replace(Regex("[^a-zA-Z0-9_.-]"), "_")
+        val fileName = "OPENLOG_${safeGamut}_${safeCurve}_${safeAspect}_$timeStamp.mp4"
+
+        val storageDir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+        if (!storageDir.exists()) {
+            storageDir.mkdirs()
         }
-        val outputFile = File(openLogDir, "OPENLOG_${config.colorSpace.shortName}_${config.transferFunction.shortName}_${config.aspectRatio.shortName}_$timeStamp.mp4")
+        val outputFile = File(storageDir, fileName)
+        activeRecordingFile = outputFile
 
         try {
             val effectiveSize = config.getEffectiveRecordingSize()
             val is10Bit = config.codecFormat == VideoCodecFormat.HEVC_10BIT
+
+            val rotation = windowManager.defaultDisplay.rotation
+            val orientationHint = when (rotation) {
+                Surface.ROTATION_0 -> 90
+                Surface.ROTATION_90 -> 0
+                Surface.ROTATION_180 -> 270
+                Surface.ROTATION_270 -> 180
+                else -> 0
+            }
 
             // 1. Prepare 10-Bit Hardware HEVC Video Encoder
             val encoder = LogVideoEncoder(
@@ -626,7 +650,7 @@ class CameraActivity : AppCompatActivity() {
                 bitRate = config.bitrate.bps,
                 is10BitRequested = is10Bit
             ).apply {
-                prepareEncoder(outputFile)
+                prepareEncoder(outputFile, orientationHint)
                 startDraining()
             }
             videoEncoder = encoder
@@ -671,7 +695,8 @@ class CameraActivity : AppCompatActivity() {
 
             btnRecord.text = "■ STOP"
             btnRecord.backgroundTintList = ContextCompat.getColorStateList(this, R.color.cinema_red_dark)
-            Toast.makeText(this, "Recording ${config.colorSpace.displayName} / ${config.transferFunction.displayName} (${config.aspectRatio.shortName})", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Recording ${config.colorSpace.displayName} / ${config.transferFunction.displayName}", Toast.LENGTH_SHORT).show()
+            tvDiagnostics.text = "Recording: ${outputFile.name}"
         } catch (e: Exception) {
             Log.e(TAG, "Recording start error", e)
             Toast.makeText(this, "Recording error: ${e.message}", Toast.LENGTH_LONG).show()
@@ -705,24 +730,55 @@ class CameraActivity : AppCompatActivity() {
         videoEncoder?.stopAndRelease()
         videoEncoder = null
 
-        val openLogDir = try {
-            val pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-            File(pub, "OpenLog")
-        } catch (e: Exception) {
-            getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+        val recFile = activeRecordingFile
+        if (recFile != null && recFile.exists() && recFile.length() > 0) {
+            exportToPublicMovies(recFile)
+            val mb = recFile.length() / (1024 * 1024)
+            tvDiagnostics.text = "Saved: ${recFile.name} ($mb MB)"
+            Toast.makeText(this, "Video saved to Movies/OpenLog ($mb MB)", Toast.LENGTH_LONG).show()
+        } else {
+            tvDiagnostics.text = "Record stopped (0 bytes)"
         }
-        if (openLogDir != null && openLogDir.exists()) {
-            MediaScannerConnection.scanFile(this, arrayOf(openLogDir.absolutePath), null, null)
-        }
+    }
 
-        Toast.makeText(this, "10-bit LOG video saved to Movies/OpenLog!", Toast.LENGTH_LONG).show()
+    private fun exportToPublicMovies(sourceFile: File) {
+        Thread {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, sourceFile.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/OpenLog")
+                        put(MediaStore.Video.Media.IS_PENDING, 1)
+                    }
+                }
+
+                val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { outStream ->
+                        sourceFile.inputStream().use { inStream ->
+                            inStream.copyTo(outStream)
+                        }
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        values.clear()
+                        values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                        contentResolver.update(uri, values, null, null)
+                    }
+
+                    MediaScannerConnection.scanFile(this, arrayOf(sourceFile.absolutePath), null, null)
+                    Log.i(TAG, "Exported video successfully to MediaStore: $uri")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed exporting video to MediaStore", e)
+            }
+        }.start()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        textureView.post {
-            configureTransform(textureView.width, textureView.height)
-        }
+        updateTextureViewAspect()
     }
 
     override fun onDestroy() {

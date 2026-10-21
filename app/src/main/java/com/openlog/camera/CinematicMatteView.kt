@@ -24,6 +24,12 @@ class CinematicMatteView @JvmOverloads constructor(
             invalidate()
         }
 
+    var isPortrait: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var isCrosshairEnabled: Boolean = true
         set(value) {
             field = value
@@ -60,6 +66,8 @@ class CinematicMatteView @JvmOverloads constructor(
             val activeHeight = w / targetRatio
             val barHeight = (h - activeHeight) / 2f
 
+            mattePaint.color = if (isPortrait) Color.parseColor("#99000000") else Color.parseColor("#E6000000")
+
             // Top bar
             canvas.drawRect(0f, 0f, w, barHeight, mattePaint)
             // Bottom bar
@@ -72,6 +80,8 @@ class CinematicMatteView @JvmOverloads constructor(
             // Pillarbox (left & right bars)
             val activeWidth = h * targetRatio
             val barWidth = (w - activeWidth) / 2f
+
+            mattePaint.color = Color.parseColor("#E6000000")
 
             // Left bar
             canvas.drawRect(0f, 0f, barWidth, h, mattePaint)

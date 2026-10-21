@@ -38,7 +38,7 @@ class LogVideoEncoder(
     private var drainHandler: Handler? = null
     private val isRecording = AtomicBoolean(false)
 
-    fun prepareEncoder(outputFile: File) {
+    fun prepareEncoder(outputFile: File, orientationHint: Int = 0) {
         var codec: MediaCodec? = null
         var is10BitSuccess = false
 
@@ -81,7 +81,11 @@ class LogVideoEncoder(
         mediaCodec = codec
 
         outputFile.parentFile?.mkdirs()
-        mediaMuxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        mediaMuxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
+            if (orientationHint != 0) {
+                setOrientationHint(orientationHint)
+            }
+        }
     }
 
     fun startDraining() {
