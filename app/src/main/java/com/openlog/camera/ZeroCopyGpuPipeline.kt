@@ -89,11 +89,11 @@ class ZeroCopyGpuPipeline(
         float applyTransfer(float x, int funcId) {
             x = max(0.0, x);
             if (funcId == 0) {
-                // Sony S-Log3 OETF (Matches MotionCam Pro baseline)
+                // Official Sony S-Log3 OETF (Continuous, smooth transition at 0.01125)
                 if (x >= 0.01125) {
                     return (420.0 + (log((x + 0.01) / 0.19) / 2.30258509) * 261.5) / 1023.0;
                 } else {
-                    return (x * 15218.69286 + 95.0) / 1023.0;
+                    return (x * 6774.2484 + 95.0) / 1023.0;
                 }
             } else if (funcId == 1) {
                 // ARRI Alexa LogC3
@@ -142,18 +142,31 @@ class ZeroCopyGpuPipeline(
             return clamp(x, 0.0, 1.0);
         }
 
+        // Linearize incoming camera ISP signal (Inverse Rec.709 OETF)
+        float toLinear(float c) {
+            c = max(0.0, c);
+            if (c < 0.081) {
+                return c / 4.5;
+            } else {
+                return pow((c + 0.099) / 1.099, 1.0 / 0.45);
+            }
+        }
+
         void main() {
             vec4 raw = texture(uCameraTexture, vTexCoord);
             vec3 rgb = max(raw.rgb, vec3(0.0));
 
             if (uApplyLog == 1) {
-                // Apply nominal Cine Log exposure baseline gain (0.75x for exact MotionCam IRE match)
-                vec3 linearScaled = rgb * uExposureGain;
+                // 1. De-gamma ISP texture to true linear scene reflection
+                vec3 linearScene = vec3(toLinear(rgb.r), toLinear(rgb.g), toLinear(rgb.b));
+
+                // 2. Apply nominal Cine Log exposure baseline gain
+                vec3 linearScaled = linearScene * uExposureGain;
                 
-                // Color Gamut matrix conversion (e.g. S-Gamut3.Cine)
+                // 3. Color Gamut matrix conversion (e.g. S-Gamut3.Cine)
                 vec3 gamutColor = max(uColorMatrix * linearScaled, vec3(0.0));
                 
-                // Transfer Function per channel
+                // 4. Transfer Function per channel
                 float r = applyTransfer(gamutColor.r, uFuncId);
                 float g = applyTransfer(gamutColor.g, uFuncId);
                 float b = applyTransfer(gamutColor.b, uFuncId);
@@ -163,6 +176,7 @@ class ZeroCopyGpuPipeline(
                 // Standard Rec.709 Viewfinder Preview
                 fragColor = vec4(rgb, 1.0);
             }
+        }
         }
     """.trimIndent()
 
@@ -191,19 +205,35 @@ class ZeroCopyGpuPipeline(
         EGL14.eglInitialize(eglDisplay, version, 0, version, 1)
 
         val EGL_RECORDABLE_ANDROID = 0x3142
-        val configAttribs = intArrayOf(
+        val configAttribs10 = intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_RED_SIZE, 8,
-            EGL14.EGL_GREEN_SIZE, 8,
-            EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RED_SIZE, 10,
+            EGL14.EGL_GREEN_SIZE, 10,
+            EGL14.EGL_BLUE_SIZE, 10,
+            EGL14.EGL_ALPHA_SIZE, 2,
             EGL_RECORDABLE_ANDROID, 1,
             EGL14.EGL_NONE
         )
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfigs = IntArray(1)
-        EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0)
-        eglConfig = configs[0]
+        val has10BitConfig = EGL14.eglChooseConfig(eglDisplay, configAttribs10, 0, configs, 0, 1, numConfigs, 0)
+        if (has10BitConfig && numConfigs[0] > 0 && configs[0] != null) {
+            eglConfig = configs[0]
+            Log.i(TAG, "Selected 10-bit RGBA_1010102 EGL configuration")
+        } else {
+            val configAttribs8 = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL_RECORDABLE_ANDROID, 1,
+                EGL14.EGL_NONE
+            )
+            EGL14.eglChooseConfig(eglDisplay, configAttribs8, 0, configs, 0, 1, numConfigs, 0)
+            eglConfig = configs[0]
+            Log.i(TAG, "Fallback to 8-bit RGBA_8888 EGL configuration")
+        }
 
         val contextAttribs = intArrayOf(
             EGL14.EGL_CONTEXT_CLIENT_VERSION, 3,

@@ -19,7 +19,7 @@ object LogCurves {
         return if (linear >= 0.01125000f) {
             (420.0f + log10((linear + 0.01f) / (0.18f + 0.01f)) * 261.5f) / 1023.0f
         } else {
-            (linear * (171.2102946929f / 0.01125000f) + 95.0f) / 1023.0f
+            (linear * 6774.2484f + 95.0f) / 1023.0f
         }
     }
 

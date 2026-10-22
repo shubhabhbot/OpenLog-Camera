@@ -80,6 +80,7 @@ class CameraActivity : AppCompatActivity() {
     private var activeRecordingFile: File? = null
     private var renderThread: HandlerThread? = null
     private var renderHandler: Handler? = null
+    private lateinit var prefsRepo: CameraPreferencesRepository
 
     private var sensorStreamSize = Size(3840, 2160)
     private var isRecording = false
@@ -109,6 +110,7 @@ class CameraActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_camera)
 
+        prefsRepo = CameraPreferencesRepository(this)
         bindViews()
         setupListeners()
         setupOrientationListener()
@@ -192,7 +194,15 @@ class CameraActivity : AppCompatActivity() {
                     tvDiagnostics.text = "Engine: $err"
                 }
             }
-        ).apply { start() }
+        ).apply {
+            prefsRepo.loadConfiguration(config)
+            this@CameraActivity.isLogViewfinder = prefsRepo.isLogViewfinder()
+            start()
+        }
+
+        runOnUiThread {
+            refreshButtonLabels()
+        }
 
         if (textureView.isAvailable) {
             startCameraPreview()
@@ -345,6 +355,21 @@ class CameraActivity : AppCompatActivity() {
         updateTextureViewAspect()
     }
 
+    private fun refreshButtonLabels() {
+        val config = cameraEngine?.config ?: return
+        btnResolution.text = config.resolution.shortName
+        btnAspect.text = config.aspectRatio.shortName
+        btnFps.text = config.frameRate.shortName
+        btnGamut.text = "GAMUT: ${config.colorSpace.shortName}"
+        btnCurve.text = "CURVE: ${config.transferFunction.shortName}"
+        btnBitrate.text = config.bitrate.shortName
+        btnCodec.text = config.codecFormat.shortName
+        btnNoiseReduction.text = config.noiseReduction.shortName
+        btnViewLog.text = if (isLogViewfinder) "VIEW: LOG" else "VIEW: 709"
+        btnViewLog.setTextColor(ContextCompat.getColor(this, if (isLogViewfinder) R.color.cinema_gold else R.color.white))
+        matteView.targetRatio = config.aspectRatio.ratio
+    }
+
     private fun setupListeners() {
         // --- TOP BAR SELECTORS ---
 
@@ -359,6 +384,7 @@ class CameraActivity : AppCompatActivity() {
                 .setSingleChoiceItems(options, currentIdx) { dialog, which ->
                     config.resolution = VideoResolution.values()[which]
                     btnResolution.text = config.resolution.shortName
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Resolution: ${config.resolution.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -378,6 +404,7 @@ class CameraActivity : AppCompatActivity() {
                     config.aspectRatio = chosen
                     btnAspect.text = chosen.shortName
                     matteView.targetRatio = chosen.ratio
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Aspect Ratio: ${chosen.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -396,6 +423,7 @@ class CameraActivity : AppCompatActivity() {
                     config.frameRate = VideoFrameRate.values()[which]
                     btnFps.text = config.frameRate.shortName
                     cameraEngine?.refreshStream()
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Frame Rate: ${config.frameRate.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -417,6 +445,7 @@ class CameraActivity : AppCompatActivity() {
                     renderHandler?.post {
                         gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
                     }
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Color Space: ${config.colorSpace.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -438,6 +467,7 @@ class CameraActivity : AppCompatActivity() {
                     renderHandler?.post {
                         gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
                     }
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Transfer Curve: ${config.transferFunction.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -455,6 +485,7 @@ class CameraActivity : AppCompatActivity() {
                 .setSingleChoiceItems(options, currentIdx) { dialog, which ->
                     config.bitrate = VideoBitrate.values()[which]
                     btnBitrate.text = config.bitrate.shortName
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Bitrate: ${config.bitrate.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -472,6 +503,7 @@ class CameraActivity : AppCompatActivity() {
                 .setSingleChoiceItems(options, currentIdx) { dialog, which ->
                     config.codecFormat = VideoCodecFormat.values()[which]
                     btnCodec.text = config.codecFormat.shortName
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Codec: ${config.codecFormat.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -490,6 +522,7 @@ class CameraActivity : AppCompatActivity() {
                     config.noiseReduction = CinemaNoiseReduction.values()[which]
                     btnNoiseReduction.text = config.noiseReduction.shortName
                     cameraEngine?.refreshStream()
+                    prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
                     Toast.makeText(this, "Noise Reduction: ${config.noiseReduction.displayName}", Toast.LENGTH_SHORT).show()
                 }
@@ -504,6 +537,9 @@ class CameraActivity : AppCompatActivity() {
             btnViewLog.setTextColor(ContextCompat.getColor(this, if (isLogViewfinder) R.color.cinema_gold else R.color.white))
             renderHandler?.post {
                 gpuPipeline?.isLogViewfinder = isLogViewfinder
+            }
+            cameraEngine?.let { engine ->
+                prefsRepo.saveConfiguration(engine.config, isLogViewfinder)
             }
             Toast.makeText(this, if (isLogViewfinder) "Viewfinder: Flat LOG Preview" else "Viewfinder: Rec.709 Preview", Toast.LENGTH_SHORT).show()
         }
@@ -833,6 +869,9 @@ class CameraActivity : AppCompatActivity() {
                 startDraining()
             }
             videoEncoder = encoder
+            val actualDepth = if (encoder.is10BitActive) "10-BIT" else "8-BIT"
+            tvDiagnostics.text = "Recording $actualDepth HEVC (${config.aspectRatio.shortName})"
+            Toast.makeText(this, "REC: $actualDepth HEVC (${config.aspectRatio.shortName})", Toast.LENGTH_SHORT).show()
 
             val encoderInputSurface = encoder.inputSurface ?: throw IllegalStateException("Encoder input surface null")
 
@@ -930,6 +969,9 @@ class CameraActivity : AppCompatActivity() {
     override fun onPause() {
         if (isRecording) {
             stopRecording()
+        }
+        cameraEngine?.let { engine ->
+            prefsRepo.saveConfiguration(engine.config, isLogViewfinder)
         }
         super.onPause()
     }

@@ -347,9 +347,11 @@ class CameraEngine(
             }
             builder.set(CaptureRequest.NOISE_REDUCTION_MODE, effectiveNr)
 
-            // Natural edge profile without artificial sharpening halo
+            // Natural optical edge profile without artificial sharpening halos (MotionCam parity)
             val edgeModes = chars?.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: intArrayOf()
-            val effectiveEdge = if (edgeModes.contains(CameraMetadata.EDGE_MODE_FAST)) {
+            val effectiveEdge = if (edgeModes.contains(CameraMetadata.EDGE_MODE_OFF)) {
+                CameraMetadata.EDGE_MODE_OFF
+            } else if (edgeModes.contains(CameraMetadata.EDGE_MODE_FAST)) {
                 CameraMetadata.EDGE_MODE_FAST
             } else {
                 CameraMetadata.EDGE_MODE_OFF

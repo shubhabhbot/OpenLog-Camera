@@ -34,6 +34,8 @@ class LogVideoEncoder(
     private var videoDrainHandler: Handler? = null
     private val videoBufferInfo = MediaCodec.BufferInfo()
     private var videoTrackIndex = -1
+    var is10BitActive: Boolean = false
+        private set
 
     // Audio Components
     private var audioCodec: MediaCodec? = null
@@ -67,6 +69,7 @@ class LogVideoEncoder(
 
         // 1. Prepare Video Encoder
         var vCodec: MediaCodec? = null
+        is10BitActive = false
         if (is10BitRequested) {
             try {
                 val format10 = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
@@ -75,16 +78,38 @@ class LogVideoEncoder(
                     setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+                    setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel51)
                     setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
-                    setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)
+                    setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                    setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 }
                 vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
                 vCodec.configure(format10, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                Log.i(TAG, "Hardware 10-bit HEVC encoder configured successfully")
+                is10BitActive = true
+                Log.i(TAG, "Hardware 10-bit HEVC encoder (Main 10, Limited Range, Level 5.1) configured successfully")
             } catch (e: Exception) {
-                Log.w(TAG, "10-bit HEVC fallback to 8-bit HEVC: ${e.message}")
+                Log.w(TAG, "10-bit HEVC configuration with BT.2020 Limited failed, attempting fallback profile: ${e.message}")
                 vCodec?.release()
                 vCodec = null
+                try {
+                    // Alternative 10-bit without explicit color tags if SoC rejected metadata
+                    val format10Alt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+                        setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                        setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+                    }
+                    vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                    vCodec.configure(format10Alt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    is10BitActive = true
+                    Log.i(TAG, "Hardware 10-bit HEVC encoder configured with generic profile successfully")
+                } catch (e2: Exception) {
+                    Log.w(TAG, "10-bit HEVC fallback to 8-bit HEVC: ${e2.message}")
+                    vCodec?.release()
+                    vCodec = null
+                    is10BitActive = false
+                }
             }
         }
 
@@ -95,9 +120,12 @@ class LogVideoEncoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
             }
             vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
             vCodec.configure(format8, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            is10BitActive = false
         }
 
         inputSurface = vCodec.createInputSurface()
