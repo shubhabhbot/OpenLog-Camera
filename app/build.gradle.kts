@@ -11,8 +11,8 @@ android {
         applicationId = "com.openlog.camera"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.9.0"
+        versionCode = 12
+        versionName = "1.9.1"
 
         ndk {
             abiFilters.addAll(listOf("arm64-v8a"))

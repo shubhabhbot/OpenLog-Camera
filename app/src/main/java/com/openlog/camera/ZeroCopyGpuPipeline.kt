@@ -144,11 +144,11 @@ class ZeroCopyGpuPipeline(
 
         // Linearize incoming camera ISP signal (Inverse Rec.709 OETF)
         float toLinear(float c) {
-            c = max(0.0, c);
+            c = clamp(c, 0.0, 1.0);
             if (c < 0.081) {
                 return c / 4.5;
             } else {
-                return pow((c + 0.099) / 1.099, 1.0 / 0.45);
+                return pow((c + 0.099) / 1.099, 2.222222);
             }
         }
 
@@ -177,7 +177,6 @@ class ZeroCopyGpuPipeline(
                 fragColor = vec4(rgb, 1.0);
             }
         }
-        }
     """.trimIndent()
 
     private val quadCoords = floatArrayOf(
@@ -205,45 +204,41 @@ class ZeroCopyGpuPipeline(
         EGL14.eglInitialize(eglDisplay, version, 0, version, 1)
 
         val EGL_RECORDABLE_ANDROID = 0x3142
-        val configAttribs10 = intArrayOf(
+        val configAttribs = intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_RED_SIZE, 10,
-            EGL14.EGL_GREEN_SIZE, 10,
-            EGL14.EGL_BLUE_SIZE, 10,
-            EGL14.EGL_ALPHA_SIZE, 2,
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
             EGL_RECORDABLE_ANDROID, 1,
             EGL14.EGL_NONE
         )
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfigs = IntArray(1)
-        val has10BitConfig = EGL14.eglChooseConfig(eglDisplay, configAttribs10, 0, configs, 0, 1, numConfigs, 0)
-        if (has10BitConfig && numConfigs[0] > 0 && configs[0] != null) {
-            eglConfig = configs[0]
-            Log.i(TAG, "Selected 10-bit RGBA_1010102 EGL configuration")
-        } else {
-            val configAttribs8 = intArrayOf(
-                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-                EGL14.EGL_RED_SIZE, 8,
-                EGL14.EGL_GREEN_SIZE, 8,
-                EGL14.EGL_BLUE_SIZE, 8,
-                EGL14.EGL_ALPHA_SIZE, 8,
-                EGL_RECORDABLE_ANDROID, 1,
-                EGL14.EGL_NONE
-            )
-            EGL14.eglChooseConfig(eglDisplay, configAttribs8, 0, configs, 0, 1, numConfigs, 0)
-            eglConfig = configs[0]
-            Log.i(TAG, "Fallback to 8-bit RGBA_8888 EGL configuration")
-        }
+        EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0)
+        eglConfig = configs[0] ?: throw IllegalStateException("EGL eglChooseConfig returned null config")
 
         val contextAttribs = intArrayOf(
             EGL14.EGL_CONTEXT_CLIENT_VERSION, 3,
             EGL14.EGL_NONE
         )
         eglContext = EGL14.eglCreateContext(eglDisplay, eglConfig, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+        if (eglContext == null || eglContext == EGL14.EGL_NO_CONTEXT) {
+            val err = EGL14.eglGetError()
+            throw IllegalStateException("EGL eglCreateContext failed: 0x${Integer.toHexString(err)}")
+        }
 
         val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
         eglDisplaySurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, displaySurface, surfaceAttribs, 0)
-        EGL14.eglMakeCurrent(eglDisplay, eglDisplaySurface, eglDisplaySurface, eglContext)
+        if (eglDisplaySurface == null || eglDisplaySurface == EGL14.EGL_NO_SURFACE) {
+            val err = EGL14.eglGetError()
+            throw IllegalStateException("EGL eglCreateWindowSurface failed: 0x${Integer.toHexString(err)}")
+        }
+
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglDisplaySurface, eglDisplaySurface, eglContext)) {
+            val err = EGL14.eglGetError()
+            throw IllegalStateException("EGL eglMakeCurrent failed: 0x${Integer.toHexString(err)}")
+        }
 
         initShaders()
 
@@ -251,6 +246,9 @@ class ZeroCopyGpuPipeline(
         val textures = IntArray(1)
         GLES30.glGenTextures(1, textures, 0)
         cameraTextureId = textures[0]
+        if (cameraTextureId == 0) {
+            throw IllegalStateException("Failed to generate GL camera texture")
+        }
 
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
         GLES30.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
@@ -267,11 +265,21 @@ class ZeroCopyGpuPipeline(
     private fun initShaders() {
         val vertexShader = compileShader(GLES30.GL_VERTEX_SHADER, vertexShaderCode)
         val fragmentShader = compileShader(GLES30.GL_FRAGMENT_SHADER, fragmentShaderCode)
+        if (vertexShader == 0 || fragmentShader == 0) {
+            throw IllegalStateException("Failed to compile vertex or fragment shader")
+        }
 
         programId = GLES30.glCreateProgram().also {
             GLES30.glAttachShader(it, vertexShader)
             GLES30.glAttachShader(it, fragmentShader)
             GLES30.glLinkProgram(it)
+            val linkStatus = IntArray(1)
+            GLES30.glGetProgramiv(it, GLES30.GL_LINK_STATUS, linkStatus, 0)
+            if (linkStatus[0] == 0) {
+                val log = GLES30.glGetProgramInfoLog(it)
+                Log.e(TAG, "Shader program link failed: $log")
+                throw IllegalStateException("Shader link failed: $log")
+            }
         }
 
         uTexMatrixLoc = GLES30.glGetUniformLocation(programId, "uTexMatrix")
