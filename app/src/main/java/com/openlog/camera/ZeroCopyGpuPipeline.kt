@@ -54,7 +54,8 @@ class ZeroCopyGpuPipeline(
     private var recordWidth = 3840
     private var recordHeight = 2160
     private var encoderRotationDegrees = 270
-    private var encoderCropRatio = 1.0f
+    private var encoderCropScaleX = 1.0f
+    private var encoderCropScaleY = 1.0f
     private var recordingStartNs = 0L
 
     var isRecording = false
@@ -320,12 +321,14 @@ class ZeroCopyGpuPipeline(
         width: Int,
         height: Int,
         rotationDegrees: Int = 270,
-        cropRatio: Float = 1.0f
+        cropScaleX: Float = 1.0f,
+        cropScaleY: Float = 1.0f
     ) {
         recordWidth = width
         recordHeight = height
         encoderRotationDegrees = rotationDegrees
-        encoderCropRatio = cropRatio
+        encoderCropScaleX = cropScaleX
+        encoderCropScaleY = cropScaleY
         recordingStartNs = System.nanoTime()
         val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
         eglEncoderSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, encoderSurface, surfaceAttribs, 0)
@@ -436,15 +439,18 @@ class ZeroCopyGpuPipeline(
 
             // Calculate upright rotated & cinema-cropped texture matrix for encoder
             val encoderTexMatrix = FloatArray(16)
-            if (encoderRotationDegrees != 0 || encoderCropRatio != 1.0f) {
+            if (encoderRotationDegrees != 0 || encoderCropScaleX != 1.0f || encoderCropScaleY != 1.0f) {
                 val transformMatrix = FloatArray(16)
                 Matrix.setIdentityM(transformMatrix, 0)
                 Matrix.translateM(transformMatrix, 0, 0.5f, 0.5f, 0f)
-                if (encoderCropRatio != 1.0f) {
-                    Matrix.scaleM(transformMatrix, 0, 1.0f, encoderCropRatio, 1.0f)
-                }
+                // 1. Rotate upright to match physical sensor orientation
                 if (encoderRotationDegrees != 0) {
                     Matrix.rotateM(transformMatrix, 0, encoderRotationDegrees.toFloat(), 0f, 0f, 1f)
+                }
+                // 2. Optical cinema crop in screen space (BEFORE sensor rotation is applied to vector v)
+                // Note: Android Matrix post-multiplies, so M = T1 * R * S * T2 applies S in screen space
+                if (encoderCropScaleX != 1.0f || encoderCropScaleY != 1.0f) {
+                    Matrix.scaleM(transformMatrix, 0, encoderCropScaleX, encoderCropScaleY, 1.0f)
                 }
                 Matrix.translateM(transformMatrix, 0, -0.5f, -0.5f, 0f)
                 Matrix.multiplyMM(encoderTexMatrix, 0, texMatrix, 0, transformMatrix, 0)

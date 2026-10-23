@@ -850,9 +850,11 @@ class CameraActivity : AppCompatActivity() {
             // Invert display rotation to align upright with MotionCam Pro baseline
             val encoderRotation = (360 - displayRotationDeg) % 360
 
-            val targetRatio = config.aspectRatio.ratio
-            val sensorRatio = 16f / 9f
-            val cropRatio = if (targetRatio > sensorRatio) sensorRatio / targetRatio else 1.0f
+            // Optical 1:1 sensor crop scales (prevents aspect squishing and matches optical FOV)
+            val optimalW = sensorStreamSize.width.toFloat()
+            val optimalH = sensorStreamSize.height.toFloat()
+            val cropScaleX = (effectiveSize.width.toFloat() / optimalW).coerceAtMost(1.0f)
+            val cropScaleY = (effectiveSize.height.toFloat() / optimalH).coerceAtMost(1.0f)
 
             // Always 0 for MediaMuxer because GPU renders pixels physically upright
             val orientationHint = 0
@@ -882,7 +884,8 @@ class CameraActivity : AppCompatActivity() {
                     effectiveSize.width,
                     effectiveSize.height,
                     rotationDegrees = encoderRotation,
-                    cropRatio = cropRatio
+                    cropScaleX = cropScaleX,
+                    cropScaleY = cropScaleY
                 )
             }
 
