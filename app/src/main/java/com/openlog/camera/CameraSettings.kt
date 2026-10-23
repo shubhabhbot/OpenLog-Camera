@@ -167,10 +167,10 @@ data class CameraConfiguration(
         val baseW = resolution.size.width
         val baseH = resolution.size.height
         return if (aspectRatio == CinemaAspectRatio.RATIO_9_16) {
-            val effW = (baseH * 9 / 16) and -2
+            val effW = ((baseH * 9 / 16) / 16) * 16 // 16-pixel macroblock alignment for 10-bit HEVC
             Size(effW, baseH)
         } else {
-            val effectiveH = (baseW / aspectRatio.ratio).toInt() and -2 // Ensure even number for codec
+            val effectiveH = ((baseW / aspectRatio.ratio).toInt() / 16) * 16 // 16-pixel macroblock alignment (e.g. 3840x1616 for 2.37:1)
             Size(baseW, effectiveH)
         }
     }

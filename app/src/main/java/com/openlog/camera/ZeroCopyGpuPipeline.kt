@@ -416,7 +416,7 @@ class ZeroCopyGpuPipeline(
             GLES30.glUniformMatrix3fv(uColorMatrixLoc, 1, false, gamutMat, 0)
             GLES30.glUniform1i(uFuncIdLoc, funcId)
             GLES30.glUniform1i(uApplyLogLoc, if (isLogViewfinder) 1 else 0)
-            GLES30.glUniform1f(uExposureGainLoc, 0.75f) // Calibrated to MotionCam baseline
+            GLES30.glUniform1f(uExposureGainLoc, 1.45f) // Calibrated to MotionCam baseline (18% grey at 41% IRE)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
@@ -456,7 +456,7 @@ class ZeroCopyGpuPipeline(
             GLES30.glUniformMatrix3fv(uColorMatrixLoc, 1, false, gamutMat, 0)
             GLES30.glUniform1i(uFuncIdLoc, funcId)
             GLES30.glUniform1i(uApplyLogLoc, 1) // Always bake Log into the recording
-            GLES30.glUniform1f(uExposureGainLoc, 0.75f)
+            GLES30.glUniform1f(uExposureGainLoc, 1.45f) // Matches MotionCam nominal S-Log3 baseline
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)

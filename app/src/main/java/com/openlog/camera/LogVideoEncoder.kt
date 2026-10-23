@@ -83,10 +83,20 @@ class LogVideoEncoder(
                     setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
                     setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 }
-                vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+
+                // Query Android codec list for an encoder natively supporting 10-bit format
+                val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+                val encoderName = codecList.findEncoderForFormat(format10)
+                vCodec = if (encoderName != null) {
+                    Log.i(TAG, "Selected hardware 10-bit encoder: $encoderName")
+                    MediaCodec.createByCodecName(encoderName)
+                } else {
+                    MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                }
+
                 vCodec.configure(format10, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 is10BitActive = true
-                Log.i(TAG, "Hardware 10-bit HEVC encoder (Main 10, Limited Range, Level 5.1) configured successfully")
+                Log.i(TAG, "Hardware 10-bit HEVC encoder configured successfully ($width x $height)")
             } catch (e: Exception) {
                 Log.w(TAG, "10-bit HEVC configuration with BT.2020 Limited failed, attempting fallback profile: ${e.message}")
                 vCodec?.release()
@@ -100,7 +110,13 @@ class LogVideoEncoder(
                         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                         setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
                     }
-                    vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                    val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+                    val encoderNameAlt = codecList.findEncoderForFormat(format10Alt)
+                    vCodec = if (encoderNameAlt != null) {
+                        MediaCodec.createByCodecName(encoderNameAlt)
+                    } else {
+                        MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                    }
                     vCodec.configure(format10Alt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                     is10BitActive = true
                     Log.i(TAG, "Hardware 10-bit HEVC encoder configured with generic profile successfully")
