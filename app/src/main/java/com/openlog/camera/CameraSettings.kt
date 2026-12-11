@@ -9,6 +9,26 @@ import kotlin.math.max
  * and Cinema Aspect Ratios (1.85, 2.0, 2.35, 2.37, 2.40, 2.44, 2.76, 3.20).
  */
 
+enum class AppMode(val displayName: String, val shortName: String) {
+    IPHONE("iPhone Mode", "iPHONE"),
+    CINEMA_LOG("Cinema LOG", "CINEMA")
+}
+
+enum class CaptureMode(val displayName: String, val shortName: String) {
+    PHOTO("Photo", "PHOTO"),
+    VIDEO("Video", "VIDEO")
+}
+
+enum class UiOrientation(val displayName: String, val shortName: String) {
+    PORTRAIT("Portrait", "PORTRAIT"),
+    LANDSCAPE("Landscape", "LANDSCAPE")
+}
+
+enum class LensFacing(val displayName: String, val shortName: String) {
+    BACK("Rear Ultra-HD", "BACK"),
+    FRONT("Front Selfie", "FRONT")
+}
+
 enum class CinemaAspectRatio(val ratio: Float, val displayName: String, val shortName: String) {
     RATIO_16_9(16f / 9f, "16:9 (1.78:1) Full", "16:9"),
     RATIO_9_16(9f / 16f, "9:16 Vertical (Reels/Shorts)", "9:16"),
@@ -146,6 +166,10 @@ data class ExposureCompensationSetting(
  * Master State Holder encompassing all cinema settings.
  */
 data class CameraConfiguration(
+    var appMode: AppMode = AppMode.IPHONE,
+    var captureMode: CaptureMode = CaptureMode.PHOTO,
+    var uiOrientation: UiOrientation = UiOrientation.PORTRAIT,
+    var lensFacing: LensFacing = LensFacing.BACK,
     var resolution: VideoResolution = VideoResolution.UHD_4K,
     var aspectRatio: CinemaAspectRatio = CinemaAspectRatio.RATIO_16_9,
     var frameRate: VideoFrameRate = VideoFrameRate.FPS_30,

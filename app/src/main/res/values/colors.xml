@@ -12,4 +12,8 @@
     <color name="white">#FFFFFFFF</color>
     <color name="gray_text">#AEAEB2</color>
     <color name="dark_gray">#2C2C2E</color>
+    <color name="apple_yellow">#FFD60A</color>
+    <color name="apple_orange">#FF9F0A</color>
+    <color name="apple_gray">#8E8E93</color>
+    <color name="apple_dark_surface">#CC1C1C1E</color>
 </resources>

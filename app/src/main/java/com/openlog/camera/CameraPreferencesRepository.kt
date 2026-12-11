@@ -15,6 +15,9 @@ class CameraPreferencesRepository(context: Context) {
     fun saveConfiguration(config: CameraConfiguration, isLogViewfinder: Boolean) {
         try {
             prefs.edit().apply {
+                putString("KEY_APP_MODE", config.appMode.name)
+                putString("KEY_CAPTURE_MODE", config.captureMode.name)
+                putString("KEY_UI_ORIENTATION", config.uiOrientation.name)
                 putString("KEY_RESOLUTION", config.resolution.name)
                 putString("KEY_ASPECT_RATIO", config.aspectRatio.name)
                 putString("KEY_FRAME_RATE", config.frameRate.name)
@@ -60,6 +63,14 @@ class CameraPreferencesRepository(context: Context) {
         }
 
         try {
+            // Always default opening in iPhone Mode, Portrait, and Rear Camera
+            target.appMode = AppMode.IPHONE
+            target.uiOrientation = UiOrientation.PORTRAIT
+            target.lensFacing = LensFacing.BACK
+
+            prefs.getString("KEY_CAPTURE_MODE", null)?.let {
+                try { target.captureMode = CaptureMode.valueOf(it) } catch (_: Exception) {}
+            }
             prefs.getString("KEY_RESOLUTION", null)?.let {
                 try { target.resolution = VideoResolution.valueOf(it) } catch (_: Exception) {}
             }

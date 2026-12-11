@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.RggbChannelVector
 import android.os.Handler
 import android.os.HandlerThread
@@ -82,24 +83,37 @@ class CameraEngine(
     }
 
     /**
-     * Finds primary back camera.
+     * Finds camera ID matching lens facing (rear primary or front selfie).
      */
-    fun findPrimaryCameraId(): String {
+    fun findCameraId(facing: LensFacing): String {
+        val targetFacing = if (facing == LensFacing.FRONT) {
+            CameraCharacteristics.LENS_FACING_FRONT
+        } else {
+            CameraCharacteristics.LENS_FACING_BACK
+        }
         for (id in cameraManager.cameraIdList) {
             val characs = cameraManager.getCameraCharacteristics(id)
-            val facing = characs.get(CameraCharacteristics.LENS_FACING)
-            if (facing == CameraCharacteristics.LENS_FACING_BACK) {
+            if (characs.get(CameraCharacteristics.LENS_FACING) == targetFacing) {
                 return id
             }
         }
         return cameraManager.cameraIdList.firstOrNull() ?: "0"
     }
 
+    fun findPrimaryCameraId(): String = findCameraId(LensFacing.BACK)
+
+    fun isFrontCamera(): Boolean = config.lensFacing == LensFacing.FRONT
+
     /**
      * Returns best preview / sensor size matching aspect ratio (prioritizing 4K UHD 3840x2160).
      */
     fun getOptimalSensorSize(targetResolution: VideoResolution = config.resolution): Size {
-        val chars = characteristics ?: cameraManager.getCameraCharacteristics(findPrimaryCameraId())
+        val currentCamId = findCameraId(config.lensFacing)
+        val chars = try {
+            cameraManager.getCameraCharacteristics(currentCamId)
+        } catch (_: Exception) {
+            characteristics ?: cameraManager.getCameraCharacteristics(findPrimaryCameraId())
+        }
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: return targetResolution.size
 
@@ -116,15 +130,15 @@ class CameraEngine(
         return candidates.firstOrNull { it.width <= target.width }
             ?: candidates.firstOrNull()
             ?: sizes.maxByOrNull { it.width * it.height }
-            ?: Size(3840, 2160)
+            ?: Size(1920, 1080)
     }
 
     @SuppressLint("MissingPermission")
     fun openCamera(surface: Surface, onReady: (() -> Unit)? = null) {
         cameraSurface = surface
-        cameraId = findPrimaryCameraId()
+        cameraId = findCameraId(config.lensFacing)
         characteristics = cameraManager.getCameraCharacteristics(cameraId)
-        sensorOrientation = characteristics?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        sensorOrientation = characteristics?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: (if (isFrontCamera()) 270 else 90)
 
         try {
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
@@ -395,6 +409,64 @@ class CameraEngine(
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to refresh repeating stream", e)
+        }
+    }
+
+    fun triggerTapToFocus(normX: Float, normY: Float) {
+        val session = captureSession ?: return
+        val camera = cameraDevice ?: return
+        val surface = cameraSurface ?: return
+        val chars = characteristics ?: return
+        val sensorArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return
+
+        try {
+            val cx = (normX.coerceIn(0.05f, 0.95f) * sensorArray.width()).toInt()
+            val cy = (normY.coerceIn(0.05f, 0.95f) * sensorArray.height()).toInt()
+            val halfW = (sensorArray.width() * 0.08f).toInt().coerceAtLeast(50)
+            val halfH = (sensorArray.height() * 0.08f).toInt().coerceAtLeast(50)
+
+            val rect = android.graphics.Rect(
+                (cx - halfW).coerceAtLeast(sensorArray.left),
+                (cy - halfH).coerceAtLeast(sensorArray.top),
+                (cx + halfW).coerceAtMost(sensorArray.right),
+                (cy + halfH).coerceAtMost(sensorArray.bottom)
+            )
+            val region = MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX - 1)
+
+            val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                addTarget(surface)
+                set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+                set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+                set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+                set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+                set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
+            }
+            session.capture(req.build(), null, backgroundHandler)
+            refreshStream()
+        } catch (e: Exception) {
+            Log.e(TAG, "Tap-to-focus failed", e)
+        }
+    }
+
+    fun closeCameraOnly() {
+        try {
+            captureSession?.close()
+            captureSession = null
+            cameraDevice?.close()
+            cameraDevice = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error closing camera device", e)
+        }
+    }
+
+    fun switchCamera(surface: Surface, onReady: (() -> Unit)? = null) {
+        config.lensFacing = if (config.lensFacing == LensFacing.BACK) LensFacing.FRONT else LensFacing.BACK
+        backgroundHandler?.post {
+            closeCameraOnly()
+            openCamera(surface, onReady)
+        } ?: run {
+            closeCameraOnly()
+            openCamera(surface, onReady)
         }
     }
 

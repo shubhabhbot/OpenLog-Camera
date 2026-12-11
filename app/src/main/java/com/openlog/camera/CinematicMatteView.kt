@@ -18,6 +18,12 @@ class CinematicMatteView @JvmOverloads constructor(
     defStyle: Int = 0
 ) : View(context, attrs, defStyle) {
 
+    var isMatted: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var targetRatio: Float = 16f / 9f
         set(value) {
             field = value
@@ -30,7 +36,7 @@ class CinematicMatteView @JvmOverloads constructor(
             invalidate()
         }
 
-    var isCrosshairEnabled: Boolean = true
+    var isCrosshairEnabled: Boolean = false
         set(value) {
             field = value
             invalidate()
@@ -55,6 +61,7 @@ class CinematicMatteView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (!isMatted) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
