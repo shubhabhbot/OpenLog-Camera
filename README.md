@@ -26,7 +26,7 @@ Grab the latest signed APK from [**Releases**](https://github.com/shubhabhbot/Op
   - **Viewfinder Assist:** Toggle `VIEW: LOG` / `VIEW: 709` live monitoring without affecting recorded footage
 - **Zero-Copy GPU Pipeline (`ZeroCopyGpuPipeline`)**
   - Single Camera2 stream routed directly into an OpenGL ES 3.0 `SurfaceTexture` and dual-rendered to display + `MediaCodec` encoder surface
-  - Supports **4K DCI / 4K UHD / 1440p / 1080p / 720p**, aspect matte guides (`16:9`, `2.39:1`, `1.85:1`, `4:3`), up to **150 Mbps**, **10-bit HEVC (Main 10)**, **8-bit HEVC**, and **H.264/AVC**
+  - Supports **4K DCI / 4K UHD / 1440p / 1080p / 720p**, aspect matte guides (`16:9`, `2.39:1`, `1.85:1`, `4:3`), up to **400 Mbps**, **10-bit HEVC (Main 10)**, **8-bit HEVC**, and **H.264/AVC**
 - **Pro Manual Controls**
   - Continuous logarithmic sliders for **ISO** (`10` to device max) and **Shutter Speed** (`1/10s` to `1/8000s`)
   - Manual **White Balance** Kelvin + Tint, **Manual Focus**, **AE-L**, and **AWB-L**
