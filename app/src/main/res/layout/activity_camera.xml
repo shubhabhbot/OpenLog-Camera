@@ -47,8 +47,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="☀️"
-                android:textSize="14sp" />
+                android:text="EV"
+                android:textColor="@color/cinema_gold"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
             <SeekBar
                 android:id="@+id/seekEvSlider"
@@ -57,857 +59,610 @@
                 android:max="40"
                 android:progress="20"
                 android:rotation="270"
-                android:progressTint="@color/apple_yellow"
-                android:thumbTint="@color/apple_yellow" />
+                android:progressTint="@color/cinema_gold"
+                android:thumbTint="@color/cinema_gold" />
         </LinearLayout>
     </RelativeLayout>
 
-    <!-- ============================================================== -->
-    <!-- PORTRAIT CONTROLS (DEFAULT VISIBLE - Sleek Mirror Glass Theme) -->
-    <!-- ============================================================== -->
-    <FrameLayout
-        android:id="@+id/layoutPortraitControls"
+    <!-- 4. Top Header Bar (Dark Matte Charcoal) -->
+    <LinearLayout
+        android:id="@+id/layoutTopHeader"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_marginHorizontal="10dp"
+        android:layout_marginTop="28dp"
+        android:background="@drawable/bg_matte_bar"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <!-- Mode Toggle: [ LOG ] / [ STD 709 ] -->
+        <Button
+            android:id="@+id/btnModeToggle"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:text="LOG"
+            android:textColor="@color/cinema_gold"
+            android:background="@drawable/bg_matte_btn_active"
+            app:backgroundTint="@null"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="12dp"
+            android:layout_marginEnd="6dp" />
+
+        <!-- Capture Mode Toggle: [ VIDEO ] / [ PHOTO ] -->
+        <Button
+            android:id="@+id/btnCaptureToggle"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:text="VIDEO"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/bg_matte_btn"
+            app:backgroundTint="@null"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="10dp"
+            android:layout_marginEnd="8dp" />
+
+        <!-- Telemetry / Status -->
+        <TextView
+            android:id="@+id/tvTopStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="#C8C8D0"
+            android:textSize="11sp"
+            android:fontFamily="monospace"
+            android:singleLine="true"
+            android:ellipsize="marquee"
+            android:text="4K UHD • S-Log3" />
+
+        <!-- Rotation Lock Toggle (Locks orientation when recording starts) -->
+        <Button
+            android:id="@+id/btnOrientation"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:text="🔒 REC LOCK"
+            android:textColor="@color/cinema_gold"
+            android:background="@drawable/bg_matte_btn_active"
+            app:backgroundTint="@null"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="10dp" />
+    </LinearLayout>
+
+    <!-- 5. Cinema Pro Selectors (2 Rows in Portrait, 1 Row in Landscape) -->
+    <LinearLayout
+        android:id="@+id/scrollCinemaTop"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_marginTop="80dp"
+        android:layout_marginHorizontal="10dp"
+        android:background="@drawable/bg_matte_bar"
+        android:orientation="vertical"
+        android:padding="6dp"
         android:visibility="visible">
 
-        <!-- Top Header Bar (Frosted Glass Panel) -->
         <LinearLayout
-            android:id="@+id/layoutTopHeader"
+            android:id="@+id/rowCinema1"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="top"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginTop="32dp"
-            android:background="@drawable/bg_glass_panel"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp"
             android:orientation="horizontal"
-            android:gravity="center_vertical">
+            android:layout_marginBottom="4dp">
 
-            <!-- Mode Toggle: [  iPHONE ] / [ CINEMA ] -->
             <Button
-                android:id="@+id/btnModeToggle"
+                android:id="@+id/btnResolution"
                 style="@style/Widget.MaterialComponents.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:text="iPHONE"
-                android:textColor="#FFFFFF"
-                android:background="@drawable/bg_glass_pill"
-                app:backgroundTint="@null"
-                android:textSize="11sp"
-                android:textStyle="bold"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:paddingHorizontal="12dp"
-                android:layout_marginEnd="8dp" />
-
-            <!-- Telemetry / Status -->
-            <TextView
-                android:id="@+id/tvTopStatus"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="32dp"
                 android:layout_weight="1"
-                android:textColor="#E8E8F0"
-                android:textSize="11sp"
-                android:fontFamily="monospace"
-                android:singleLine="true"
-                android:ellipsize="marquee"
-                android:text="Apple Clean • 4K" />
-
-            <!-- Manual Orientation Toggle Button -->
-            <Button
-                android:id="@+id/btnOrientation"
-                style="@style/Widget.MaterialComponents.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:text="⤾ LANDSCAPE"
-                android:textColor="@color/apple_yellow"
-                android:background="@drawable/bg_glass_pill"
+                android:text="4K UHD"
+                android:textColor="#FFFFFF"
+                android:background="@drawable/bg_matte_btn"
                 app:backgroundTint="@null"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:paddingHorizontal="10dp" />
+                android:padding="0dp"
+                android:layout_marginEnd="3dp" />
+
+            <Button
+                android:id="@+id/btnAspect"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:text="16:9"
+                android:textColor="@color/cinema_gold"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:layout_marginEnd="3dp" />
+
+            <Button
+                android:id="@+id/btnFps"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:text="30 FPS"
+                android:textColor="#FFFFFF"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:layout_marginEnd="3dp" />
+
+            <Button
+                android:id="@+id/btnGamut"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:text="S-Gamut3.C"
+                android:textColor="@color/cinema_cyan"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:layout_marginEnd="3dp" />
         </LinearLayout>
 
-        <!-- Cinema Pro Top Selectors (Visible ONLY in Cinema LOG Mode - 2-Row Grid) -->
         <LinearLayout
-            android:id="@+id/scrollCinemaTop"
+            android:id="@+id/rowCinema2"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="top"
-            android:layout_marginTop="90dp"
-            android:layout_marginHorizontal="12dp"
-            android:background="@drawable/bg_glass_panel"
-            android:orientation="vertical"
-            android:padding="8dp"
-            android:visibility="gone">
+            android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="4dp">
+            <Button
+                android:id="@+id/btnCurve"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:text="S-Log3"
+                android:textColor="@color/cinema_gold"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:layout_marginEnd="3dp" />
 
-                <Button
-                    android:id="@+id/btnResolution"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="4K UHD"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
+            <Button
+                android:id="@+id/btnBitrate"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:text="150 Mbps"
+                android:textColor="#FFFFFF"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:layout_marginEnd="3dp" />
 
-                <Button
-                    android:id="@+id/btnAspect"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="16:9"
-                    android:textColor="@color/apple_yellow"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
+            <Button
+                android:id="@+id/btnCodec"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:text="HEVC 10"
+                android:textColor="@color/cinema_cyan"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                android:layout_marginEnd="3dp" />
 
-                <Button
-                    android:id="@+id/btnFps"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="30 FPS"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnGamut"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="S-Gamut3"
-                    android:textColor="@color/cinema_cyan"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnCurve"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="S-Log3"
-                    android:textColor="@color/cinema_gold"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnBitrate"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="150 Mbps"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnCodec"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="HEVC 10"
-                    android:textColor="@color/cinema_cyan"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnNoiseReduction"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:text="NR: HQ"
-                    android:textColor="@color/cinema_gold"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp" />
-            </LinearLayout>
+            <Button
+                android:id="@+id/btnNoiseReduction"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:text="NR: HQ"
+                android:textColor="@color/cinema_gold"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp" />
         </LinearLayout>
+    </LinearLayout>
 
-        <!-- Telemetry Badge (Frosted Glass HUD - Hidden in iPhone Mode for clean look) -->
-        <LinearLayout
-            android:id="@+id/layoutTelemetry"
+    <!-- 6. Telemetry HUD Badge -->
+    <LinearLayout
+        android:id="@+id/layoutTelemetry"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginTop="164dp"
+        android:layout_marginStart="12dp"
+        android:orientation="vertical"
+        android:background="@drawable/bg_matte_bar"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="5dp">
+
+        <TextView
+            android:id="@+id/tvTelemetry"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|start"
-            android:layout_marginTop="178dp"
-            android:layout_marginStart="14dp"
-            android:orientation="vertical"
-            android:background="@drawable/bg_glass_panel"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp"
-            android:visibility="gone">
+            android:textColor="#E5E5EA"
+            android:textSize="10sp"
+            android:fontFamily="monospace"
+            android:text="ISO: -- | S: --" />
 
-            <TextView
-                android:id="@+id/tvTelemetry"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="#EEEEEE"
-                android:textSize="10sp"
-                android:fontFamily="monospace"
-                android:text="Apple Clean ISP Active" />
-
-            <TextView
-                android:id="@+id/tvDiagnostics"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textColor="@color/apple_yellow"
-                android:textSize="10sp"
-                android:fontFamily="monospace"
-                android:text="Status: Ready" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="2dp">
 
             <TextView
                 android:id="@+id/tvRecTimer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="STANDBY"
-                android:textColor="#AAAAAA"
+                android:textColor="#98989F"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:fontFamily="monospace"
-                android:layout_marginTop="2dp" />
-        </LinearLayout>
+                android:layout_marginEnd="10dp" />
 
-        <!-- Parameter Adjustment Panel (Cinema Sliders) -->
-        <LinearLayout
-            android:id="@+id/panelParameter"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:layout_marginBottom="150dp"
-            android:layout_marginHorizontal="12dp"
-            android:background="@drawable/bg_glass_panel"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginBottom="6dp">
-
-                <TextView
-                    android:id="@+id/tvParamTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:text="PARAMETER CONTROL" />
-
-                <Button
-                    android:id="@+id/btnParamAuto"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:text="AUTO"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:layout_marginEnd="6dp" />
-
-                <Button
-                    android:id="@+id/btnParamLock"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:text="LOCK"
-                    android:textColor="@color/cinema_gold"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:layout_marginEnd="6dp" />
-
-                <Button
-                    android:id="@+id/btnParamClose"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:text="✕"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/layoutSlider1"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:id="@+id/tvSlider1Label"
-                    android:layout_width="70dp"
-                    android:layout_height="wrap_content"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace"
-                    android:text="PARAM 1" />
-
-                <SeekBar
-                    android:id="@+id/seekBar1"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="100"
-                    android:progress="50"
-                    android:progressTint="@color/apple_yellow"
-                    android:thumbTint="@color/apple_yellow" />
-
-                <TextView
-                    android:id="@+id/tvSlider1Value"
-                    android:layout_width="65dp"
-                    android:layout_height="wrap_content"
-                    android:textColor="@color/apple_yellow"
-                    android:textSize="11sp"
-                    android:textAlignment="viewEnd"
-                    android:fontFamily="monospace"
-                    android:text="1/50s" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/layoutSlider2"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginTop="4dp">
-
-                <TextView
-                    android:id="@+id/tvSlider2Label"
-                    android:layout_width="70dp"
-                    android:layout_height="wrap_content"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace"
-                    android:text="PARAM 2" />
-
-                <SeekBar
-                    android:id="@+id/seekBar2"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:max="100"
-                    android:progress="20"
-                    android:progressTint="@color/apple_yellow"
-                    android:thumbTint="@color/apple_yellow" />
-
-                <TextView
-                    android:id="@+id/tvSlider2Value"
-                    android:layout_width="65dp"
-                    android:layout_height="wrap_content"
-                    android:textColor="@color/apple_yellow"
-                    android:textSize="11sp"
-                    android:textAlignment="viewEnd"
-                    android:fontFamily="monospace"
-                    android:text="ISO 200" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- iPHONE MODE BOTTOM CONTROL DECK (Sleek Mirror Glass with Selfie Cam & Gallery) -->
-        <LinearLayout
-            android:id="@+id/layoutIPhoneDeck"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginBottom="18dp"
-            android:background="@drawable/bg_glass_panel"
-            android:paddingTop="12dp"
-            android:paddingBottom="18dp"
-            android:visibility="visible">
-
-            <!-- Photo / Video Floating Glass Capsule -->
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvDiagnostics"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:background="@drawable/bg_glass_pill"
-                android:paddingHorizontal="6dp"
-                android:paddingVertical="4dp"
-                android:layout_marginBottom="14dp">
-
-                <TextView
-                    android:id="@+id/tabPhoto"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="PHOTO"
-                    android:textColor="@color/apple_yellow"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08"
-                    android:paddingHorizontal="22dp"
-                    android:paddingVertical="6dp" />
-
-                <TextView
-                    android:id="@+id/tabVideo"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="VIDEO"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08"
-                    android:paddingHorizontal="22dp"
-                    android:paddingVertical="6dp" />
-            </LinearLayout>
-
-            <!-- Action Row: [ Gallery ] [ Mirror Glass Shutter ] [ Flip Selfie ] -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="24dp">
-
-                <FrameLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1">
-
-                    <ImageButton
-                        android:id="@+id/btnGalleryPreview"
-                        android:layout_width="50dp"
-                        android:layout_height="50dp"
-                        android:layout_gravity="center"
-                        android:background="@drawable/bg_glass_circle_btn"
-                        android:src="@drawable/ic_gallery"
-                        app:tint="#FFFFFF"
-                        android:contentDescription="Gallery Preview" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content">
-
-                    <View
-                        android:layout_width="82dp"
-                        android:layout_height="82dp"
-                        android:background="@drawable/bg_glass_shutter_ring" />
-
-                    <Button
-                        android:id="@+id/btnIPhoneShutter"
-                        android:layout_width="68dp"
-                        android:layout_height="68dp"
-                        android:layout_gravity="center"
-                        android:background="@drawable/bg_glass_shutter_photo"
-                        app:backgroundTint="@null" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1">
-
-                    <ImageButton
-                        android:id="@+id/btnFlipCamera"
-                        android:layout_width="50dp"
-                        android:layout_height="50dp"
-                        android:layout_gravity="center"
-                        android:background="@drawable/bg_glass_circle_btn"
-                        android:src="@drawable/ic_flip_camera"
-                        app:tint="#FFFFFF"
-                        android:contentDescription="Flip Selfie Camera" />
-                </FrameLayout>
-            </LinearLayout>
+                android:textColor="@color/cinema_gold"
+                android:textSize="10sp"
+                android:fontFamily="monospace"
+                android:text="Ready" />
         </LinearLayout>
+    </LinearLayout>
 
-        <!-- CINEMA LOG BOTTOM CONTROL DECK (Frosted Glass with Record Button & Pro Dials) -->
-        <LinearLayout
-            android:id="@+id/layoutCinemaBottom"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginBottom="18dp"
-            android:background="@drawable/bg_glass_panel"
-            android:orientation="vertical"
-            android:padding="10dp"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginBottom="8dp">
-
-                <Button
-                    android:id="@+id/btnViewLog"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:text="LOG"
-                    android:textColor="@color/cinema_gold"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnExp"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:text="EXP"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnWb"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:text="WB"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnFocus"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:text="FOCUS"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnAeLock"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:text="AE-L"
-                    android:textColor="#CCCCCC"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:layout_marginEnd="3dp" />
-
-                <Button
-                    android:id="@+id/btnAwbLock"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="36dp"
-                    android:layout_weight="1"
-                    android:text="AWB-L"
-                    android:textColor="#CCCCCC"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <ImageButton
-                    android:id="@+id/btnFlipCameraCinema"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/bg_glass_circle_btn"
-                    android:src="@drawable/ic_flip_camera"
-                    app:tint="#FFFFFF"
-                    android:layout_marginEnd="8dp"
-                    android:contentDescription="Flip Camera" />
-
-                <Button
-                    android:id="@+id/btnRecord"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="46dp"
-                    android:layout_weight="1"
-                    android:text="● RECORD"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:backgroundTint="@color/cinema_red"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp" />
-            </LinearLayout>
-        </LinearLayout>
-    </FrameLayout>
-
-    <!-- ============================================================== -->
-    <!-- LANDSCAPE CONTROLS (Rotated 90° cleanly inside square docks)   -->
-    <!-- ============================================================== -->
-    <FrameLayout
-        android:id="@+id/layoutLandscapeControls"
+    <!-- 7. Parameter Adjustment Drawer -->
+    <LinearLayout
+        android:id="@+id/panelParameter"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="156dp"
+        android:layout_marginHorizontal="10dp"
+        android:background="@drawable/bg_matte_bar"
+        android:orientation="vertical"
+        android:padding="12dp"
         android:visibility="gone">
 
-        <!-- Top Edge (Phone Top when held sideways = Left Hand) -->
-        <FrameLayout
-            android:layout_width="240dp"
-            android:layout_height="240dp"
-            android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="16dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
 
-            <LinearLayout
-                android:layout_width="220dp"
+            <TextView
+                android:id="@+id/tvParamTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:text="PARAMETER CONTROL" />
+
+            <Button
+                android:id="@+id/btnParamAuto"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:text="AUTO"
+                android:textColor="#FFFFFF"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:layout_marginEnd="6dp" />
+
+            <Button
+                android:id="@+id/btnParamLock"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:text="LOCK"
+                android:textColor="@color/cinema_gold"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="10sp"
+                android:layout_marginEnd="6dp" />
+
+            <Button
+                android:id="@+id/btnParamClose"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:text="✕"
+                android:textColor="#FFFFFF"
+                android:background="@drawable/bg_matte_btn"
+                app:backgroundTint="@null"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layoutSlider1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tvSlider1Label"
+                android:layout_width="70dp"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:text="PARAM 1" />
+
+            <SeekBar
+                android:id="@+id/seekBar1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="100"
+                android:progress="50"
+                android:progressTint="@color/cinema_gold"
+                android:thumbTint="@color/cinema_gold" />
+
+            <TextView
+                android:id="@+id/tvSlider1Value"
+                android:layout_width="65dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/cinema_gold"
+                android:textSize="11sp"
+                android:textAlignment="viewEnd"
+                android:fontFamily="monospace"
+                android:text="1/50s" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/layoutSlider2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="4dp">
+
+            <TextView
+                android:id="@+id/tvSlider2Label"
+                android:layout_width="70dp"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:text="PARAM 2" />
+
+            <SeekBar
+                android:id="@+id/seekBar2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="100"
+                android:progress="20"
+                android:progressTint="@color/cinema_gold"
+                android:thumbTint="@color/cinema_gold" />
+
+            <TextView
+                android:id="@+id/tvSlider2Value"
+                android:layout_width="65dp"
+                android:layout_height="wrap_content"
+                android:textColor="@color/cinema_gold"
+                android:textSize="11sp"
+                android:textAlignment="viewEnd"
+                android:fontFamily="monospace"
+                android:text="ISO 200" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 8. Bottom Pro Dials Row -->
+    <LinearLayout
+        android:id="@+id/layoutProDials"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="10dp"
+        android:layout_marginBottom="102dp"
+        android:background="@drawable/bg_matte_bar"
+        android:orientation="horizontal"
+        android:padding="6dp">
+
+        <Button
+            android:id="@+id/btnViewLog"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:text="VIEW: LOG"
+            android:textColor="@color/cinema_gold"
+            android:background="@drawable/bg_matte_btn_active"
+            app:backgroundTint="@null"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnExp"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:text="EXP"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/bg_matte_btn"
+            app:backgroundTint="@null"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnWb"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:text="WB"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/bg_matte_btn"
+            app:backgroundTint="@null"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnFocus"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:text="FOCUS"
+            android:textColor="#FFFFFF"
+            android:background="@drawable/bg_matte_btn"
+            app:backgroundTint="@null"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnAeLock"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:text="AE-L"
+            android:textColor="#CCCCCC"
+            android:background="@drawable/bg_matte_btn"
+            app:backgroundTint="@null"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            android:layout_marginEnd="3dp" />
+
+        <Button
+            android:id="@+id/btnAwbLock"
+            style="@style/Widget.MaterialComponents.Button"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:text="AWB-L"
+            android:textColor="#CCCCCC"
+            android:background="@drawable/bg_matte_btn"
+            app:backgroundTint="@null"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp" />
+    </LinearLayout>
+
+    <!-- 9. Tactile Shutter / Record Action Deck (Bottom in Portrait, Right Rail in Landscape) -->
+    <LinearLayout
+        android:id="@+id/layoutActionDeck"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="10dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_matte_bar"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:paddingVertical="10dp"
+        android:paddingHorizontal="20dp">
+
+        <ImageButton
+            android:id="@+id/btnGalleryPreview"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_matte_circle_btn"
+            android:src="@drawable/ic_gallery"
+            app:tint="#FFFFFF"
+            android:contentDescription="Gallery Preview" />
+
+        <FrameLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="36dp">
+
+            <View
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:background="@drawable/bg_rec_ring" />
+
+            <Button
+                android:id="@+id/btnRecord"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
                 android:layout_gravity="center"
-                android:rotation="90"
-                android:background="@drawable/bg_glass_panel"
-                android:padding="12dp"
-                android:orientation="vertical"
-                android:gravity="center_horizontal">
-
-                <Button
-                    android:id="@+id/btnLandscapeModeToggle"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:text="iPHONE"
-                    android:textColor="#FFFFFF"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:layout_marginBottom="8dp" />
-
-                <TextView
-                    android:id="@+id/tvLandscapeStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="#E0E0EA"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace"
-                    android:text="4K UHD"
-                    android:layout_marginBottom="8dp" />
-
-                <Button
-                    android:id="@+id/btnLandscapeOrientation"
-                    style="@style/Widget.MaterialComponents.Button"
-                    android:layout_width="match_parent"
-                    android:layout_height="36dp"
-                    android:text="⤾ PORTRAIT"
-                    android:textColor="@color/apple_yellow"
-                    android:background="@drawable/bg_glass_pill"
-                    app:backgroundTint="@null"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp" />
-            </LinearLayout>
+                android:background="@drawable/bg_rec_idle"
+                app:backgroundTint="@null" />
         </FrameLayout>
 
-        <!-- Bottom Edge (Phone Bottom when held sideways = Right Hand Shutter) -->
-        <FrameLayout
-            android:layout_width="280dp"
-            android:layout_height="280dp"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="4dp">
-
-            <LinearLayout
-                android:layout_width="268dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:rotation="90"
-                android:background="@drawable/bg_glass_panel"
-                android:padding="12dp"
-                android:orientation="vertical"
-                android:gravity="center_horizontal">
-
-                <!-- Photo / Video Pill -->
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:background="@drawable/bg_glass_pill"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="3dp"
-                    android:layout_marginBottom="12dp">
-
-                    <TextView
-                        android:id="@+id/tabLandscapePhoto"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="PHOTO"
-                        android:textColor="@color/apple_yellow"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:paddingHorizontal="14dp"
-                        android:paddingVertical="4dp" />
-
-                    <TextView
-                        android:id="@+id/tabLandscapeVideo"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="VIDEO"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:paddingHorizontal="14dp"
-                        android:paddingVertical="4dp" />
-                </LinearLayout>
-
-                <!-- Shutter + Gallery + Flip Row -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center">
-
-                    <ImageButton
-                        android:id="@+id/btnLandscapeGallery"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:background="@drawable/bg_glass_circle_btn"
-                        android:src="@drawable/ic_gallery"
-                        app:tint="#FFFFFF"
-                        android:layout_marginEnd="14dp"
-                        android:contentDescription="Gallery Preview" />
-
-                    <FrameLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="14dp">
-
-                        <View
-                            android:layout_width="76dp"
-                            android:layout_height="76dp"
-                            android:background="@drawable/bg_glass_shutter_ring" />
-
-                        <Button
-                            android:id="@+id/btnLandscapeShutter"
-                            android:layout_width="64dp"
-                            android:layout_height="64dp"
-                            android:layout_gravity="center"
-                            android:background="@drawable/bg_glass_shutter_photo"
-                            app:backgroundTint="@null" />
-                    </FrameLayout>
-
-                    <ImageButton
-                        android:id="@+id/btnLandscapeFlipCamera"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:background="@drawable/bg_glass_circle_btn"
-                        android:src="@drawable/ic_flip_camera"
-                        app:tint="#FFFFFF"
-                        android:contentDescription="Flip Camera" />
-                </LinearLayout>
-            </LinearLayout>
-        </FrameLayout>
-    </FrameLayout>
+        <ImageButton
+            android:id="@+id/btnFlipCamera"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_matte_circle_btn"
+            android:src="@drawable/ic_flip_camera"
+            app:tint="#FFFFFF"
+            android:contentDescription="Flip Camera" />
+    </LinearLayout>
 
     <!-- White Shutter Flash View -->
     <View

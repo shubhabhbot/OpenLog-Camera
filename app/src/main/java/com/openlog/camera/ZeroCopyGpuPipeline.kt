@@ -42,8 +42,6 @@ class ZeroCopyGpuPipeline(
     private var uFuncIdLoc: Int = -1
     private var uApplyLogLoc: Int = -1
     private var uExposureGainLoc: Int = -1
-    private var uAppModeLoc: Int = -1
-    private var uTexelSizeLoc: Int = -1
 
     private val texMatrix = FloatArray(16)
 
@@ -68,7 +66,7 @@ class ZeroCopyGpuPipeline(
     var isRecording = false
         private set
     var isLogViewfinder = false
-    var appMode: AppMode = AppMode.IPHONE
+    var appMode: AppMode = AppMode.CINEMA_LOG
     var isFrontCamera = false
 
     private val vertexShaderCode = """
@@ -93,10 +91,8 @@ class ZeroCopyGpuPipeline(
         uniform samplerExternalOES uCameraTexture;
         uniform mat3 uColorMatrix;
         uniform int uFuncId;        // 0: S-Log3, 1: LogC3, 2: Log3G10, 3: AppleLog, 4: BMD Gen5, 5: Canon C-Log, 6: Rec709, 7: Linear
-        uniform int uApplyLog;      // 1: Apply selected Log curve, 0: Standard Rec.709 preview
+        uniform int uApplyLog;      // 1: Apply selected Log curve, 0: Untouched native ISP Rec.709
         uniform float uExposureGain; // ETTR Cine Log Exposure baseline
-        uniform int uAppMode;       // 0: Cinema LOG, 1: iPhone Apple Clean ISP
-        uniform vec2 uTexelSize;    // 1.0 / resolution for bilateral chroma filter
 
         float applyTransfer(float x, int funcId) {
             x = max(0.0, x);
@@ -164,65 +160,11 @@ class ZeroCopyGpuPipeline(
             }
         }
 
-        // Apple-style Fast 5-Tap Bilateral Chroma Noise Filter (smooths color noise, keeps luma detail sharp)
-        vec3 sampleCleanChroma(vec2 uv, vec3 centerRgb) {
-            float centerLuma = dot(centerRgb, vec3(0.299, 0.587, 0.114));
-            vec2 step = uTexelSize * 1.5;
-            vec3 accChroma = centerRgb - vec3(centerLuma);
-            float weightSum = 1.0;
-
-            vec2 offsets[4] = vec2[4](
-                vec2(-step.x, 0.0),
-                vec2( step.x, 0.0),
-                vec2(0.0, -step.y),
-                vec2(0.0,  step.y)
-            );
-            for (int i = 0; i < 4; i++) {
-                vec3 s = max(texture(uCameraTexture, uv + offsets[i]).rgb, vec3(0.0));
-                float sLuma = dot(s, vec3(0.299, 0.587, 0.114));
-                float diff = abs(sLuma - centerLuma);
-                float w = exp(-diff * diff * 60.0);
-                accChroma += (s - vec3(sLuma)) * w;
-                weightSum += w;
-            }
-            vec3 cleanChroma = accChroma / max(weightSum, 0.0001);
-            return clamp(vec3(centerLuma) + cleanChroma, 0.0, 1.0);
-        }
-
-        // Apple Filmic Tone Curve: clean blacks, natural midtones, soft highlight roll-off
-        vec3 applyAppleLook(vec3 srgb) {
-            vec3 lin = vec3(toLinear(srgb.r), toLinear(srgb.g), toLinear(srgb.b));
-            // Gentle Smart-HDR exposure & warm skin-friendly matrix
-            lin *= 1.08;
-            mat3 appleMat = mat3(
-                1.04, -0.02, -0.01,
-               -0.01,  1.01, -0.01,
-               -0.02, -0.01,  1.02
-            );
-            lin = max(appleMat * lin, vec3(0.0));
-
-            // Filmic highlight shoulder (soft roll-off above 0.72)
-            vec3 mapped = (lin * (2.51 * lin + 0.03)) / (lin * (2.43 * lin + 0.59) + 0.14);
-            mapped = mix(lin / (1.0 + lin * 0.35), mapped, 0.45);
-
-            // Back to Rec.709 / sRGB gamma
-            vec3 outSrgb;
-            outSrgb.r = mapped.r < 0.018 ? 4.5 * mapped.r : 1.099 * pow(max(mapped.r, 0.0), 0.45) - 0.099;
-            outSrgb.g = mapped.g < 0.018 ? 4.5 * mapped.g : 1.099 * pow(max(mapped.g, 0.0), 0.45) - 0.099;
-            outSrgb.b = mapped.b < 0.018 ? 4.5 * mapped.b : 1.099 * pow(max(mapped.b, 0.0), 0.45) - 0.099;
-            return clamp(outSrgb, 0.0, 1.0);
-        }
-
         void main() {
             vec4 raw = texture(uCameraTexture, vTexCoord);
             vec3 rgb = max(raw.rgb, vec3(0.0));
 
-            if (uAppMode == 1) {
-                // iPhone Mode: Clean bilateral chroma denoise + Apple filmic tone curve
-                vec3 denoised = sampleCleanChroma(vTexCoord, rgb);
-                vec3 appleRgb = applyAppleLook(denoised);
-                fragColor = vec4(appleRgb, 1.0);
-            } else if (uApplyLog == 1) {
+            if (uApplyLog == 1) {
                 // Cinema LOG Mode: Linearize -> Exposure Gain -> Gamut Matrix -> Log Transfer Curve
                 vec3 linearScene = vec3(toLinear(rgb.r), toLinear(rgb.g), toLinear(rgb.b));
                 vec3 linearScaled = linearScene * uExposureGain;
@@ -234,7 +176,7 @@ class ZeroCopyGpuPipeline(
 
                 fragColor = vec4(r, g, b, 1.0);
             } else {
-                // Standard Rec.709 Viewfinder Preview
+                // Untouched Native ISP Rec.709 Pass-Through
                 fragColor = vec4(rgb, 1.0);
             }
         }
@@ -349,8 +291,6 @@ class ZeroCopyGpuPipeline(
         uFuncIdLoc = GLES30.glGetUniformLocation(programId, "uFuncId")
         uApplyLogLoc = GLES30.glGetUniformLocation(programId, "uApplyLog")
         uExposureGainLoc = GLES30.glGetUniformLocation(programId, "uExposureGain")
-        uAppModeLoc = GLES30.glGetUniformLocation(programId, "uAppMode")
-        uTexelSizeLoc = GLES30.glGetUniformLocation(programId, "uTexelSize")
     }
 
     private fun compileShader(type: Int, shaderCode: String): Int {
@@ -499,17 +439,13 @@ class ZeroCopyGpuPipeline(
                 System.arraycopy(texMatrix, 0, displayTexMatrix, 0, 16)
             }
 
-            val isIphone = (appMode == AppMode.IPHONE)
-            val dispTexelW = 1.0f / if (displayWidth > 0) displayWidth.toFloat() else 1920f
-            val dispTexelH = 1.0f / if (displayHeight > 0) displayHeight.toFloat() else 1080f
+            val applyLogPreview = if (appMode == AppMode.CINEMA_LOG && isLogViewfinder) 1 else 0
 
             GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, displayTexMatrix, 0)
             GLES30.glUniformMatrix3fv(uColorMatrixLoc, 1, false, gamutMat, 0)
             GLES30.glUniform1i(uFuncIdLoc, funcId)
-            GLES30.glUniform1i(uApplyLogLoc, if (isLogViewfinder) 1 else 0)
+            GLES30.glUniform1i(uApplyLogLoc, applyLogPreview)
             GLES30.glUniform1f(uExposureGainLoc, 1.45f) // Calibrated to MotionCam baseline (18% grey at 41% IRE)
-            GLES30.glUniform1i(uAppModeLoc, if (isIphone) 1 else 0)
-            GLES30.glUniform2f(uTexelSizeLoc, dispTexelW, dispTexelH)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
@@ -544,17 +480,13 @@ class ZeroCopyGpuPipeline(
                 System.arraycopy(texMatrix, 0, encoderTexMatrix, 0, 16)
             }
 
-            val isIphone = (appMode == AppMode.IPHONE)
-            val encTexelW = 1.0f / if (recordWidth > 0) recordWidth.toFloat() else 3840f
-            val encTexelH = 1.0f / if (recordHeight > 0) recordHeight.toFloat() else 2160f
+            val applyLogEncode = if (appMode == AppMode.CINEMA_LOG) 1 else 0
 
             GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, encoderTexMatrix, 0)
             GLES30.glUniformMatrix3fv(uColorMatrixLoc, 1, false, gamutMat, 0)
             GLES30.glUniform1i(uFuncIdLoc, funcId)
-            GLES30.glUniform1i(uApplyLogLoc, if (isIphone) 0 else 1) // iPhone Mode: direct Apple finish; Cinema LOG: bake Log curve
+            GLES30.glUniform1i(uApplyLogLoc, applyLogEncode)
             GLES30.glUniform1f(uExposureGainLoc, 1.45f)
-            GLES30.glUniform1i(uAppModeLoc, if (isIphone) 1 else 0)
-            GLES30.glUniform2f(uTexelSizeLoc, encTexelW, encTexelH)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
@@ -576,8 +508,13 @@ class ZeroCopyGpuPipeline(
         try {
             EGL14.eglMakeCurrent(eglDisplay, eglDisplaySurface, eglDisplaySurface, eglContext)
 
-            val photoW = if (sensorWidth > 0) sensorWidth else 1920
-            val photoH = if (sensorHeight > 0) sensorHeight else 1080
+            val sW = if (sensorWidth > 0) sensorWidth else 1920
+            val sH = if (sensorHeight > 0) sensorHeight else 1080
+            val minDim = minOf(sW, sH)
+            val maxDim = maxOf(sW, sH)
+            // Portrait photo uses true 3:4 upright aspect (matching iPhone/stock camera, zero stretching!)
+            val photoW = if (isPortrait) minDim else maxDim
+            val photoH = if (isPortrait) ((minDim * 4) / 3).coerceAtMost(maxDim) else minDim
 
             val fboIds = IntArray(1)
             val texIds = IntArray(1)
@@ -598,19 +535,29 @@ class ZeroCopyGpuPipeline(
 
             st.getTransformMatrix(texMatrix)
             val photoTexMatrix = FloatArray(16)
-            System.arraycopy(texMatrix, 0, photoTexMatrix, 0, 16)
+            if (displayRotationDegrees != 0 || displayCropScaleX != 1.0f || displayCropScaleY != 1.0f || isFrontCamera) {
+                val transformMatrix = FloatArray(16)
+                Matrix.setIdentityM(transformMatrix, 0)
+                Matrix.translateM(transformMatrix, 0, 0.5f, 0.5f, 0f)
+                if (displayRotationDegrees != 0) {
+                    Matrix.rotateM(transformMatrix, 0, displayRotationDegrees.toFloat(), 0f, 0f, 1f)
+                }
+                val mirrorX = if (isFrontCamera) -1.0f else 1.0f
+                Matrix.scaleM(transformMatrix, 0, displayCropScaleX * mirrorX, displayCropScaleY, 1.0f)
+                Matrix.translateM(transformMatrix, 0, -0.5f, -0.5f, 0f)
+                Matrix.multiplyMM(photoTexMatrix, 0, texMatrix, 0, transformMatrix, 0)
+            } else {
+                System.arraycopy(texMatrix, 0, photoTexMatrix, 0, 16)
+            }
 
             val gamutMat = getGamutMatrix(colorSpace)
-            val texelW = 1.0f / photoW.toFloat()
-            val texelH = 1.0f / photoH.toFloat()
+            val applyLogPhoto = if (appMode == AppMode.CINEMA_LOG && isLogViewfinder) 1 else 0
 
             GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, photoTexMatrix, 0)
             GLES30.glUniformMatrix3fv(uColorMatrixLoc, 1, false, gamutMat, 0)
             GLES30.glUniform1i(uFuncIdLoc, getFunctionId(transferFunction))
-            GLES30.glUniform1i(uApplyLogLoc, if (appMode == AppMode.IPHONE) 0 else (if (isLogViewfinder) 1 else 0))
+            GLES30.glUniform1i(uApplyLogLoc, applyLogPhoto)
             GLES30.glUniform1f(uExposureGainLoc, 1.45f)
-            GLES30.glUniform1i(uAppModeLoc, if (appMode == AppMode.IPHONE) 1 else 0)
-            GLES30.glUniform2f(uTexelSizeLoc, texelW, texelH)
 
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTextureId)
@@ -629,13 +576,9 @@ class ZeroCopyGpuPipeline(
             byteBuffer.rewind()
             rawBitmap.copyPixelsFromBuffer(byteBuffer)
 
-            val mirrorScaleX = if (isFrontCamera) -1.0f else 1.0f
-            val rotDegrees = if (isPortrait) 0.0f else 270.0f
+            // Flip Y for OpenGL coordinates (Activity orientation handles upright framing)
             val matrix = android.graphics.Matrix().apply {
-                postScale(mirrorScaleX, -1.0f, photoW / 2.0f, photoH / 2.0f)
-                if (rotDegrees != 0.0f) {
-                    postRotate(rotDegrees, photoW / 2.0f, photoH / 2.0f)
-                }
+                postScale(1.0f, -1.0f, photoW / 2.0f, photoH / 2.0f)
             }
             val finalBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, photoW, photoH, matrix, true)
             rawBitmap.recycle()

@@ -10,13 +10,13 @@ import kotlin.math.max
  */
 
 enum class AppMode(val displayName: String, val shortName: String) {
-    IPHONE("iPhone Mode", "iPHONE"),
-    CINEMA_LOG("Cinema LOG", "CINEMA")
+    CINEMA_LOG("Cinema LOG", "LOG"),
+    STOCK_REC709("Stock Rec.709", "STD 709")
 }
 
 enum class CaptureMode(val displayName: String, val shortName: String) {
-    PHOTO("Photo", "PHOTO"),
-    VIDEO("Video", "VIDEO")
+    VIDEO("Video", "VIDEO"),
+    PHOTO("Photo", "PHOTO")
 }
 
 enum class UiOrientation(val displayName: String, val shortName: String) {
@@ -49,7 +49,7 @@ enum class ColorSpaceGamut(val displayName: String, val shortName: String) {
     RED_WIDE_GAMUT_RGB("RED Wide Gamut RGB", "RED RWG"),
     REC_2020("BT.2020 (Rec.2020)", "Rec.2020"),
     DCI_P3("DCI-P3 (Cinema)", "DCI-P3"),
-    REC_709("Rec.709 (HD Broadcast)", "Rec.709")
+    REC_709("BT.709 (Ready to Use)", "BT.709")
 }
 
 enum class TransferFunction(val displayName: String, val shortName: String) {
@@ -166,8 +166,8 @@ data class ExposureCompensationSetting(
  * Master State Holder encompassing all cinema settings.
  */
 data class CameraConfiguration(
-    var appMode: AppMode = AppMode.IPHONE,
-    var captureMode: CaptureMode = CaptureMode.PHOTO,
+    var appMode: AppMode = AppMode.CINEMA_LOG,
+    var captureMode: CaptureMode = CaptureMode.VIDEO,
     var uiOrientation: UiOrientation = UiOrientation.PORTRAIT,
     var lensFacing: LensFacing = LensFacing.BACK,
     var resolution: VideoResolution = VideoResolution.UHD_4K,

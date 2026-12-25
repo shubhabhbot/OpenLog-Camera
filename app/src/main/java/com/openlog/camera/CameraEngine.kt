@@ -104,6 +104,11 @@ class CameraEngine(
 
     fun isFrontCamera(): Boolean = config.lensFacing == LensFacing.FRONT
 
+    fun getMaxIso(): Int {
+        val isoRange = characteristics?.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        return (isoRange?.upper ?: 6400).coerceAtLeast(3200)
+    }
+
     /**
      * Returns best preview / sensor size matching aspect ratio (prioritizing 4K UHD 3840x2160).
      */
@@ -117,20 +122,29 @@ class CameraEngine(
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: return targetResolution.size
 
+        val isStockPhoto = (config.appMode == AppMode.STOCK_REC709 && config.captureMode == CaptureMode.PHOTO)
+        val targetRatio = if (isStockPhoto) (4.0 / 3.0) else (16.0 / 9.0)
         val target = targetResolution.size
-        val exactMatch = sizes.firstOrNull { it.width == target.width && it.height == target.height }
-        if (exactMatch != null) return exactMatch
+        if (!isStockPhoto) {
+            val exactMatch = sizes.firstOrNull { it.width == target.width && it.height == target.height }
+            if (exactMatch != null) return exactMatch
+        }
 
-        val targetRatio = 16.0 / 9.0
         val candidates = sizes.filter {
             val ratio = it.width.toDouble() / it.height.toDouble()
-            Math.abs(ratio - targetRatio) < 0.05
+            Math.abs(ratio - targetRatio) < 0.06
         }.sortedByDescending { it.width * it.height }
 
-        return candidates.firstOrNull { it.width <= target.width }
-            ?: candidates.firstOrNull()
-            ?: sizes.maxByOrNull { it.width * it.height }
-            ?: Size(1920, 1080)
+        return if (isStockPhoto) {
+            candidates.firstOrNull { it.width <= 4096 }
+                ?: sizes.maxByOrNull { it.width * it.height }
+                ?: Size(1920, 1440)
+        } else {
+            candidates.firstOrNull { it.width <= target.width }
+                ?: candidates.firstOrNull()
+                ?: sizes.maxByOrNull { it.width * it.height }
+                ?: Size(1920, 1080)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -346,12 +360,18 @@ class CameraEngine(
             Log.w(TAG, "FPS setting error: ${e.message}")
         }
 
-        // 5. Film-grade ISP Denoising & Edge Tuning (Clean shadows matching MotionCam)
+        // 5. ISP Denoising & Edge Tuning:
+        //    - Stock Rec.709 Mode: Native phone ISP sharpening + HQ denoise
+        //    - Cinema LOG Mode: Edge Mode Off for organic filmic grain & clean shadows
         try {
             val nrModes = chars?.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: intArrayOf()
-            val targetMode = config.noiseReduction.mode
-            val effectiveNr = if (nrModes.contains(targetMode)) {
-                targetMode
+            val targetNr = if (config.appMode == AppMode.STOCK_REC709) {
+                CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
+            } else {
+                config.noiseReduction.mode
+            }
+            val effectiveNr = if (nrModes.contains(targetNr)) {
+                targetNr
             } else if (nrModes.contains(CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)) {
                 CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
             } else if (nrModes.contains(CameraMetadata.NOISE_REDUCTION_MODE_FAST)) {
@@ -361,14 +381,21 @@ class CameraEngine(
             }
             builder.set(CaptureRequest.NOISE_REDUCTION_MODE, effectiveNr)
 
-            // Natural optical edge profile without artificial sharpening halos (MotionCam parity)
             val edgeModes = chars?.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: intArrayOf()
-            val effectiveEdge = if (edgeModes.contains(CameraMetadata.EDGE_MODE_OFF)) {
-                CameraMetadata.EDGE_MODE_OFF
-            } else if (edgeModes.contains(CameraMetadata.EDGE_MODE_FAST)) {
-                CameraMetadata.EDGE_MODE_FAST
+            val effectiveEdge = if (config.appMode == AppMode.STOCK_REC709) {
+                when {
+                    edgeModes.contains(CameraMetadata.EDGE_MODE_HIGH_QUALITY) -> CameraMetadata.EDGE_MODE_HIGH_QUALITY
+                    edgeModes.contains(CameraMetadata.EDGE_MODE_FAST) -> CameraMetadata.EDGE_MODE_FAST
+                    else -> CameraMetadata.EDGE_MODE_OFF
+                }
             } else {
-                CameraMetadata.EDGE_MODE_OFF
+                if (edgeModes.contains(CameraMetadata.EDGE_MODE_OFF)) {
+                    CameraMetadata.EDGE_MODE_OFF
+                } else if (edgeModes.contains(CameraMetadata.EDGE_MODE_FAST)) {
+                    CameraMetadata.EDGE_MODE_FAST
+                } else {
+                    CameraMetadata.EDGE_MODE_OFF
+                }
             }
             builder.set(CaptureRequest.EDGE_MODE, effectiveEdge)
         } catch (e: Exception) {

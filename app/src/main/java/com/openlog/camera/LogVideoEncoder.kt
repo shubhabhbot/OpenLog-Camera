@@ -22,7 +22,8 @@ class LogVideoEncoder(
     private val frameRate: Int = 30,
     private val bitRate: Int = 100_000_000,
     private val is10BitRequested: Boolean = true,
-    private val isAudioEnabled: Boolean = true
+    private val isAudioEnabled: Boolean = true,
+    private val mimeType: String = MediaFormat.MIMETYPE_VIDEO_HEVC
 ) {
     private val TAG = "LogVideoEncoder"
 
@@ -70,7 +71,21 @@ class LogVideoEncoder(
         // 1. Prepare Video Encoder
         var vCodec: MediaCodec? = null
         is10BitActive = false
-        if (is10BitRequested) {
+        if (mimeType == MediaFormat.MIMETYPE_VIDEO_AVC) {
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val vCaps = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities
+            val clampedBitrate = vCaps.bitrateRange.clamp(bitRate.coerceAtMost(50_000_000))
+            val avcFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, clampedBitrate)
+                setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }
+            codec.configure(avcFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            vCodec = codec
+            is10BitActive = false
+        }
+        if (vCodec == null && is10BitRequested) {
             try {
                 val format10 = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -130,23 +145,61 @@ class LogVideoEncoder(
         }
 
         if (vCodec == null) {
-            val format8 = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
-                setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
-                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
-                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            try {
+                val format8 = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain)
+                    setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
+                    setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                }
+                val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                codec.configure(format8, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                vCodec = codec
+                is10BitActive = false
+            } catch (e3: Exception) {
+                Log.w(TAG, "8-bit HEVC with BT.2020 failed, trying plain HEVC/AVC: ${e3.message}")
+                vCodec?.release()
+                vCodec = null
+                try {
+                    val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                    val vCaps = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC).videoCapabilities
+                    val clampedBitrate = vCaps.bitrateRange.clamp(bitRate)
+                    val plainHevc = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height).apply {
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        setInteger(MediaFormat.KEY_BIT_RATE, clampedBitrate)
+                        setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    }
+                    codec.configure(plainHevc, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    vCodec = codec
+                    is10BitActive = false
+                } catch (e4: Exception) {
+                    Log.w(TAG, "Plain HEVC failed, falling back to AVC/H.264: ${e4.message}")
+                    vCodec?.release()
+                    vCodec = null
+                    val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    val vCaps = codec.codecInfo.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities
+                    val clampedBitrate = vCaps.bitrateRange.clamp(bitRate.coerceAtMost(50_000_000))
+                    val avcFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        setInteger(MediaFormat.KEY_BIT_RATE, clampedBitrate)
+                        setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    }
+                    codec.configure(avcFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    vCodec = codec
+                    is10BitActive = false
+                }
             }
-            vCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
-            vCodec.configure(format8, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            is10BitActive = false
         }
 
-        inputSurface = vCodec.createInputSurface()
-        vCodec.start()
-        videoCodec = vCodec
+        val finalCodec = vCodec ?: throw IllegalStateException("No video encoder available")
+        inputSurface = finalCodec.createInputSurface()
+        finalCodec.start()
+        videoCodec = finalCodec
 
         // 2. Prepare Audio Encoder & Microphone
         if (isAudioEnabled) {
@@ -283,36 +336,41 @@ class LogVideoEncoder(
             }
         }
 
-        while (true) {
-            val status = codec.dequeueOutputBuffer(videoBufferInfo, 5000)
-            when {
-                status == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                    if (!endOfStream) break
-                }
-                status == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                    synchronized(muxerLock) {
-                        if (videoTrackIndex < 0) {
-                            videoTrackIndex = mediaMuxer?.addTrack(codec.outputFormat) ?: -1
-                            Log.i(TAG, "Video track registered: $videoTrackIndex")
-                            checkStartMuxer()
+        try {
+            while (true) {
+                if (!isRecording.get() && !endOfStream) break
+                val status = codec.dequeueOutputBuffer(videoBufferInfo, 5000)
+                when {
+                    status == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        if (!endOfStream) break
+                    }
+                    status == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        synchronized(muxerLock) {
+                            if (videoTrackIndex < 0) {
+                                videoTrackIndex = mediaMuxer?.addTrack(codec.outputFormat) ?: -1
+                                Log.i(TAG, "Video track registered: $videoTrackIndex")
+                                checkStartMuxer()
+                            }
                         }
                     }
-                }
-                status >= 0 -> {
-                    val encodedData = codec.getOutputBuffer(status)
-                    if (encodedData != null && (videoBufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        if (videoBufferInfo.size != 0) {
-                            encodedData.position(videoBufferInfo.offset)
-                            encodedData.limit(videoBufferInfo.offset + videoBufferInfo.size)
-                            writeSample(videoTrackIndex, encodedData, videoBufferInfo)
+                    status >= 0 -> {
+                        val encodedData = codec.getOutputBuffer(status)
+                        if (encodedData != null && (videoBufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            if (videoBufferInfo.size != 0) {
+                                encodedData.position(videoBufferInfo.offset)
+                                encodedData.limit(videoBufferInfo.offset + videoBufferInfo.size)
+                                writeSample(videoTrackIndex, encodedData, videoBufferInfo)
+                            }
                         }
-                    }
-                    codec.releaseOutputBuffer(status, false)
-                    if ((videoBufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        break
+                        codec.releaseOutputBuffer(status, false)
+                        if ((videoBufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            break
+                        }
                     }
                 }
             }
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Video codec not in executing state during drain: ${e.message}")
         }
     }
 
@@ -432,9 +490,10 @@ class LogVideoEncoder(
         isRecording.set(false)
 
         // 1. Drain remaining video
+        videoDrainHandler?.removeCallbacksAndMessages(null)
         videoDrainThread?.quitSafely()
         try {
-            videoDrainThread?.join(500)
+            videoDrainThread?.join(1500)
         } catch (e: Exception) {
             Log.e(TAG, "Error waiting for video drain thread", e)
         }

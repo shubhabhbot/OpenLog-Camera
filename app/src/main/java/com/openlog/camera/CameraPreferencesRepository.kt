@@ -63,8 +63,11 @@ class CameraPreferencesRepository(context: Context) {
         }
 
         try {
-            // Always default opening in iPhone Mode, Portrait, and Rear Camera
-            target.appMode = AppMode.IPHONE
+            // Always default opening in Portrait and Rear Camera; restore Cinema LOG vs Stock 709 mode
+            target.appMode = AppMode.CINEMA_LOG
+            prefs.getString("KEY_APP_MODE", null)?.let {
+                try { target.appMode = AppMode.valueOf(it) } catch (_: Exception) {}
+            }
             target.uiOrientation = UiOrientation.PORTRAIT
             target.lensFacing = LensFacing.BACK
 

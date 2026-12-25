@@ -4,7 +4,9 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
@@ -15,6 +17,7 @@ import android.os.*
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.OrientationEventListener
 import android.view.Surface
@@ -29,6 +32,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.roundToInt
 
 class CameraActivity : AppCompatActivity() {
 
@@ -40,39 +46,22 @@ class CameraActivity : AppCompatActivity() {
     private lateinit var tvTelemetry: TextView
     private lateinit var tvDiagnostics: TextView
 
-    // Containers for Portrait vs Landscape layouts
-    private lateinit var layoutPortraitControls: FrameLayout
-    private lateinit var layoutLandscapeControls: FrameLayout
-
-    // Top Header & Mode / Orientation Controls (Portrait)
+    // Top Header & Mode / Orientation Controls
     private lateinit var layoutTopHeader: LinearLayout
     private lateinit var btnModeToggle: Button
+    private lateinit var btnCaptureToggle: Button
     private lateinit var tvTopStatus: TextView
     private lateinit var btnOrientation: Button
     private lateinit var scrollCinemaTop: LinearLayout
+    private lateinit var rowCinema1: LinearLayout
+    private lateinit var rowCinema2: LinearLayout
     private lateinit var layoutTelemetry: LinearLayout
 
-    // iPhone Mode Controls (Portrait)
-    private lateinit var layoutIPhoneDeck: LinearLayout
-    private lateinit var tabPhoto: TextView
-    private lateinit var tabVideo: TextView
-    private lateinit var btnIPhoneShutter: Button
+    // Bottom Dials & Tactile Action Deck
+    private lateinit var layoutProDials: LinearLayout
+    private lateinit var layoutActionDeck: LinearLayout
     private lateinit var btnGalleryPreview: ImageButton
     private lateinit var btnFlipCamera: ImageButton
-
-    // Cinema Bottom Deck (Portrait)
-    private lateinit var layoutCinemaBottom: LinearLayout
-    private lateinit var btnFlipCameraCinema: ImageButton
-
-    // Landscape Mode Controls
-    private lateinit var btnLandscapeModeToggle: Button
-    private lateinit var tvLandscapeStatus: TextView
-    private lateinit var btnLandscapeOrientation: Button
-    private lateinit var tabLandscapePhoto: TextView
-    private lateinit var tabLandscapeVideo: TextView
-    private lateinit var btnLandscapeShutter: Button
-    private lateinit var btnLandscapeGallery: ImageButton
-    private lateinit var btnLandscapeFlipCamera: ImageButton
 
     // Tap-to-Focus Reticle & Shutter Flash
     private lateinit var layoutFocusReticle: RelativeLayout
@@ -128,6 +117,7 @@ class CameraActivity : AppCompatActivity() {
     private var sensorStreamSize = Size(3840, 2160)
     private var isRecording = false
     private var isLogViewfinder = true
+    private var lockRotationOnRecord = true
     private var recordingSeconds = 0
     private var orientationListener: OrientationEventListener? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -176,34 +166,20 @@ class CameraActivity : AppCompatActivity() {
         tvTelemetry = findViewById(R.id.tvTelemetry)
         tvDiagnostics = findViewById(R.id.tvDiagnostics)
 
-        layoutPortraitControls = findViewById(R.id.layoutPortraitControls)
-        layoutLandscapeControls = findViewById(R.id.layoutLandscapeControls)
-
         layoutTopHeader = findViewById(R.id.layoutTopHeader)
         btnModeToggle = findViewById(R.id.btnModeToggle)
+        btnCaptureToggle = findViewById(R.id.btnCaptureToggle)
         tvTopStatus = findViewById(R.id.tvTopStatus)
         btnOrientation = findViewById(R.id.btnOrientation)
         scrollCinemaTop = findViewById(R.id.scrollCinemaTop)
+        rowCinema1 = findViewById(R.id.rowCinema1)
+        rowCinema2 = findViewById(R.id.rowCinema2)
         layoutTelemetry = findViewById(R.id.layoutTelemetry)
 
-        layoutIPhoneDeck = findViewById(R.id.layoutIPhoneDeck)
-        tabPhoto = findViewById(R.id.tabPhoto)
-        tabVideo = findViewById(R.id.tabVideo)
-        btnIPhoneShutter = findViewById(R.id.btnIPhoneShutter)
+        layoutProDials = findViewById(R.id.layoutProDials)
+        layoutActionDeck = findViewById(R.id.layoutActionDeck)
         btnGalleryPreview = findViewById(R.id.btnGalleryPreview)
         btnFlipCamera = findViewById(R.id.btnFlipCamera)
-
-        layoutCinemaBottom = findViewById(R.id.layoutCinemaBottom)
-        btnFlipCameraCinema = findViewById(R.id.btnFlipCameraCinema)
-
-        btnLandscapeModeToggle = findViewById(R.id.btnLandscapeModeToggle)
-        tvLandscapeStatus = findViewById(R.id.tvLandscapeStatus)
-        btnLandscapeOrientation = findViewById(R.id.btnLandscapeOrientation)
-        tabLandscapePhoto = findViewById(R.id.tabLandscapePhoto)
-        tabLandscapeVideo = findViewById(R.id.tabLandscapeVideo)
-        btnLandscapeShutter = findViewById(R.id.btnLandscapeShutter)
-        btnLandscapeGallery = findViewById(R.id.btnLandscapeGallery)
-        btnLandscapeFlipCamera = findViewById(R.id.btnLandscapeFlipCamera)
 
         layoutFocusReticle = findViewById(R.id.layoutFocusReticle)
         viewFocusSquare = findViewById(R.id.viewFocusSquare)
@@ -354,6 +330,7 @@ class CameraActivity : AppCompatActivity() {
                 // Single Camera2 stream connection - 0% risk of MediaTek Error 3
                 engine.openCamera(camInputSurface) {
                     runOnUiThread {
+                        updateTextureViewAspect()
                         tvDiagnostics.text = "Status: Live 4K Log (${optimalSize.width}x${optimalSize.height})"
                     }
                 }
@@ -376,43 +353,64 @@ class CameraActivity : AppCompatActivity() {
         renderHandler = null
     }
 
+    private fun getDisplayRotationDeg(): Int {
+        @Suppress("DEPRECATION")
+        return when (windowManager.defaultDisplay.rotation) {
+            Surface.ROTATION_0 -> 0
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+    }
+
+    private fun getClockwiseUprightDegrees(engine: CameraEngine): Int {
+        val displayDeg = getDisplayRotationDeg()
+        val sensorDeg = engine.sensorOrientation
+        return if (engine.isFrontCamera()) {
+            (sensorDeg - displayDeg + 360) % 360
+        } else {
+            (sensorDeg + displayDeg) % 360
+        }
+    }
+
     private fun updateTextureViewAspect() {
         val engine = cameraEngine ?: return
         val config = engine.config
-        val isPortrait = (config.uiOrientation == UiOrientation.PORTRAIT)
+        val isPortrait = (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
         matteView.isPortrait = isPortrait
         matteView.targetRatio = config.aspectRatio.ratio
         matteView.isMatted = (config.appMode == AppMode.CINEMA_LOG &&
+                config.captureMode == CaptureMode.VIDEO &&
                 config.aspectRatio != CinemaAspectRatio.RATIO_16_9 &&
                 config.aspectRatio != CinemaAspectRatio.RATIO_9_16)
 
         val effectiveSize = config.getEffectiveRecordingSize()
 
-        // Sensor stream is naturally landscape (e.g. 16:9).
-        // Because the Activity stays locked to portrait:
-        // - In Portrait UI: rotate sensor upright (270 deg back, 90 deg front).
-        //   Photo uses 3:4 (1080x1440); Video/Cinema uses 9:16 (1080x1920).
-        // - In Landscape UI: phone is held sideways, so 9:16 in window == 16:9 widescreen!
-        //   Rotation = 0 deg so image stays steady and unwarped.
-        val dispRot = if (isPortrait) 0 else 270
+        // SurfaceTexture.getTransformMatrix() already includes sensorOrientation (upright at displayDeg=0).
+        // Compensate only for display rotation relative to natural portrait (negated for Y-flipped texMatrix).
+        val dispRot = (360 - getDisplayRotationDeg()) % 360
         var cropX = 1.0f
         var cropY = 1.0f
 
         if (isPortrait) {
-            if (config.appMode == AppMode.IPHONE && config.captureMode == CaptureMode.PHOTO) {
+            if (config.captureMode == CaptureMode.PHOTO) {
                 textureView.setAspectRatio(3, 4)
-                // Upright sensor is 9:16 (0.5625); 3:4 is 0.75 -> crop vertical to preserve 1:1 square pixels
-                cropY = 0.75f
+                val sensorRatio = sensorStreamSize.width.toFloat() / sensorStreamSize.height.toFloat().coerceAtLeast(1f)
+                cropY = ((1.0f / sensorRatio) / 0.75f).coerceIn(0.5f, 1.0f)
             } else {
                 textureView.setAspectRatio(9, 16)
             }
         } else {
-            // Sideways landscape widescreen fills 1080x1920
-            textureView.setAspectRatio(effectiveSize.height, effectiveSize.width)
-            val optimalW = sensorStreamSize.width.toFloat()
-            val optimalH = sensorStreamSize.height.toFloat()
-            cropX = (effectiveSize.width.toFloat() / optimalW).coerceAtMost(1.0f)
-            cropY = (effectiveSize.height.toFloat() / optimalH).coerceAtMost(1.0f)
+            if (config.captureMode == CaptureMode.PHOTO) {
+                textureView.setAspectRatio(4, 3)
+            } else {
+                textureView.setAspectRatio(effectiveSize.width, effectiveSize.height)
+                val optimalW = sensorStreamSize.width.toFloat()
+                val optimalH = sensorStreamSize.height.toFloat()
+                cropX = (effectiveSize.width.toFloat() / optimalW).coerceAtMost(1.0f)
+                cropY = (effectiveSize.height.toFloat() / optimalH).coerceAtMost(1.0f)
+            }
         }
 
         renderHandler?.post {
@@ -428,30 +426,121 @@ class CameraActivity : AppCompatActivity() {
         textureView.setTransform(Matrix())
     }
 
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun applyLayoutForOrientation(isPortrait: Boolean) {
+        // 1. Cinema Top Bar: 2 rows (4+4) in Portrait, 1 single row (8 across) in Landscape
+        val row1Params = rowCinema1.layoutParams as LinearLayout.LayoutParams
+        val row2Params = rowCinema2.layoutParams as LinearLayout.LayoutParams
+        if (isPortrait) {
+            scrollCinemaTop.orientation = LinearLayout.VERTICAL
+            row1Params.width = LinearLayout.LayoutParams.MATCH_PARENT
+            row1Params.weight = 0f
+            row1Params.bottomMargin = dp(4)
+            row1Params.marginEnd = 0
+            row2Params.width = LinearLayout.LayoutParams.MATCH_PARENT
+            row2Params.weight = 0f
+        } else {
+            scrollCinemaTop.orientation = LinearLayout.HORIZONTAL
+            row1Params.width = 0
+            row1Params.weight = 1f
+            row1Params.bottomMargin = 0
+            row1Params.marginEnd = dp(3)
+            row2Params.width = 0
+            row2Params.weight = 1f
+        }
+        rowCinema1.layoutParams = row1Params
+        rowCinema2.layoutParams = row2Params
+
+        // 2. Top Header & Telemetry spacing
+        val topHeaderParams = layoutTopHeader.layoutParams as FrameLayout.LayoutParams
+        topHeaderParams.topMargin = if (isPortrait) dp(28) else dp(8)
+        layoutTopHeader.layoutParams = topHeaderParams
+
+        val cinemaTopParams = scrollCinemaTop.layoutParams as FrameLayout.LayoutParams
+        cinemaTopParams.topMargin = if (isPortrait) dp(80) else dp(58)
+        scrollCinemaTop.layoutParams = cinemaTopParams
+
+        val teleParams = layoutTelemetry.layoutParams as FrameLayout.LayoutParams
+        val isCinema = (cameraEngine?.config?.appMode == AppMode.CINEMA_LOG)
+        teleParams.topMargin = when {
+            isPortrait && isCinema -> dp(164)
+            isPortrait && !isCinema -> dp(84)
+            !isPortrait && isCinema -> dp(108)
+            else -> dp(62)
+        }
+        layoutTelemetry.layoutParams = teleParams
+
+        // 3. Tactile Action Deck (Bottom Horizontal in Portrait, Right-Thumb Vertical Rail in Landscape)
+        val deckParams = layoutActionDeck.layoutParams as FrameLayout.LayoutParams
+        val shutterParent = btnRecord.parent as View
+        val shutterParams = shutterParent.layoutParams as LinearLayout.LayoutParams
+        if (isPortrait) {
+            layoutActionDeck.orientation = LinearLayout.HORIZONTAL
+            deckParams.width = FrameLayout.LayoutParams.MATCH_PARENT
+            deckParams.height = FrameLayout.LayoutParams.WRAP_CONTENT
+            deckParams.gravity = Gravity.BOTTOM
+            deckParams.setMargins(dp(10), 0, dp(10), dp(16))
+            layoutActionDeck.setPadding(dp(20), dp(10), dp(20), dp(10))
+            shutterParams.setMargins(dp(36), 0, dp(36), 0)
+        } else {
+            layoutActionDeck.orientation = LinearLayout.VERTICAL
+            deckParams.width = FrameLayout.LayoutParams.WRAP_CONTENT
+            deckParams.height = FrameLayout.LayoutParams.WRAP_CONTENT
+            deckParams.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            deckParams.setMargins(0, 0, dp(12), 0)
+            layoutActionDeck.setPadding(dp(10), dp(16), dp(10), dp(16))
+            shutterParams.setMargins(0, dp(18), 0, dp(18))
+        }
+        layoutActionDeck.layoutParams = deckParams
+        shutterParent.layoutParams = shutterParams
+
+        // 4. Pro Dials Row (Bottom in Portrait, Bottom-Left cleared of right rail in Landscape)
+        val dialsParams = layoutProDials.layoutParams as FrameLayout.LayoutParams
+        if (isPortrait) {
+            dialsParams.setMargins(dp(10), 0, dp(10), dp(104))
+        } else {
+            dialsParams.setMargins(dp(10), 0, dp(108), dp(12))
+        }
+        layoutProDials.layoutParams = dialsParams
+
+        // 5. Parameter Panel clearance
+        val panelParams = panelParameter.layoutParams as FrameLayout.LayoutParams
+        if (isPortrait) {
+            panelParams.setMargins(dp(10), 0, dp(10), dp(156))
+        } else {
+            panelParams.setMargins(dp(10), 0, dp(108), dp(64))
+        }
+        panelParameter.layoutParams = panelParams
+    }
+
     private fun applyUiOrientation(orientation: UiOrientation) {
         val config = cameraEngine?.config ?: return
         config.uiOrientation = orientation
         val isPortrait = (orientation == UiOrientation.PORTRAIT)
 
-        btnOrientation.text = if (isPortrait) "⤾ LANDSCAPE" else "⤾ PORTRAIT"
-        btnLandscapeOrientation.text = if (isPortrait) "⤾ LANDSCAPE" else "⤾ PORTRAIT"
-
-        layoutPortraitControls.visibility = if (isPortrait) View.VISIBLE else View.GONE
-        layoutLandscapeControls.visibility = if (!isPortrait) View.VISIBLE else View.GONE
-
-        updateTextureViewAspect()
+        requestedOrientation = if (isPortrait) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
         prefsRepo.saveConfiguration(config, isLogViewfinder)
-        Toast.makeText(this, "UI Orientation: ${orientation.displayName}", Toast.LENGTH_SHORT).show()
     }
 
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val isPortrait = (newConfig.orientation == Configuration.ORIENTATION_PORTRAIT)
+        cameraEngine?.config?.uiOrientation = if (isPortrait) UiOrientation.PORTRAIT else UiOrientation.LANDSCAPE
+        refreshButtonLabels()
+        applyLayoutForOrientation(isPortrait)
         updateTextureViewAspect()
     }
 
     private fun refreshButtonLabels() {
         val config = cameraEngine?.config ?: return
-        val isPortrait = (config.uiOrientation == UiOrientation.PORTRAIT)
+        val isPortrait = (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
 
         btnResolution.text = config.resolution.shortName
         btnAspect.text = config.aspectRatio.shortName
@@ -463,55 +552,40 @@ class CameraActivity : AppCompatActivity() {
         btnNoiseReduction.text = config.noiseReduction.shortName
         btnViewLog.text = if (isLogViewfinder) "VIEW: LOG" else "VIEW: 709"
         btnViewLog.setTextColor(ContextCompat.getColor(this, if (isLogViewfinder) R.color.cinema_gold else R.color.white))
+        btnViewLog.setBackgroundResource(if (isLogViewfinder) R.drawable.bg_matte_btn_active else R.drawable.bg_matte_btn)
         matteView.targetRatio = config.aspectRatio.ratio
 
-        btnOrientation.text = if (isPortrait) "⤾ LANDSCAPE" else "⤾ PORTRAIT"
-        btnLandscapeOrientation.text = if (isPortrait) "⤾ LANDSCAPE" else "⤾ PORTRAIT"
-        layoutPortraitControls.visibility = if (isPortrait) View.VISIBLE else View.GONE
-        layoutLandscapeControls.visibility = if (!isPortrait) View.VISIBLE else View.GONE
+        btnOrientation.text = if (lockRotationOnRecord) "🔒 REC LOCK" else "🔓 ROT FREE"
+        btnOrientation.setTextColor(ContextCompat.getColor(this, if (lockRotationOnRecord) R.color.cinema_gold else R.color.white))
+        btnOrientation.setBackgroundResource(if (lockRotationOnRecord) R.drawable.bg_matte_btn_active else R.drawable.bg_matte_btn)
+        btnCaptureToggle.text = config.captureMode.shortName
 
-        if (config.appMode == AppMode.IPHONE) {
-            btnModeToggle.text = "iPHONE"
-            btnLandscapeModeToggle.text = "iPHONE"
-            btnModeToggle.setTextColor(Color.WHITE)
-            btnLandscapeModeToggle.setTextColor(Color.WHITE)
-            scrollCinemaTop.visibility = View.GONE
-            layoutCinemaBottom.visibility = View.GONE
-            layoutTelemetry.visibility = View.GONE
-            panelParameter.visibility = View.GONE
-            layoutIPhoneDeck.visibility = View.VISIBLE
-            tvTopStatus.text = "Apple Clean • ${config.resolution.shortName}"
-            tvLandscapeStatus.text = "iPHONE • ${config.resolution.shortName}"
-            tvDiagnostics.text = "Status: iPhone Point-and-Shoot"
-        } else {
-            btnModeToggle.text = "CINEMA"
-            btnLandscapeModeToggle.text = "CINEMA"
+        if (config.appMode == AppMode.CINEMA_LOG) {
+            btnModeToggle.text = "LOG"
             btnModeToggle.setTextColor(ContextCompat.getColor(this, R.color.cinema_gold))
-            btnLandscapeModeToggle.setTextColor(ContextCompat.getColor(this, R.color.cinema_gold))
-            scrollCinemaTop.visibility = if (isPortrait) View.VISIBLE else View.GONE
-            layoutCinemaBottom.visibility = if (isPortrait) View.VISIBLE else View.GONE
-            layoutTelemetry.visibility = if (isPortrait) View.VISIBLE else View.GONE
-            layoutIPhoneDeck.visibility = View.GONE
+            btnModeToggle.setBackgroundResource(R.drawable.bg_matte_btn_active)
+            scrollCinemaTop.visibility = View.VISIBLE
+            layoutProDials.visibility = View.VISIBLE
             tvTopStatus.text = "${config.resolution.shortName} • ${config.transferFunction.shortName}"
-            tvLandscapeStatus.text = "${config.resolution.shortName} • LOG"
-            tvDiagnostics.text = "Status: 10-Bit Pro Cinema LOG"
+            tvDiagnostics.text = "10-Bit LOG"
+        } else {
+            btnModeToggle.text = "STD 709"
+            btnModeToggle.setTextColor(Color.WHITE)
+            btnModeToggle.setBackgroundResource(R.drawable.bg_matte_btn)
+            scrollCinemaTop.visibility = View.GONE
+            layoutProDials.visibility = View.GONE
+            panelParameter.visibility = View.GONE
+            tvTopStatus.text = "Native ISP • ${config.resolution.shortName}"
+            tvDiagnostics.text = "Stock Rec.709"
         }
 
-        val shutterBg = if (config.captureMode == CaptureMode.PHOTO) {
-            tabPhoto.setTextColor(ContextCompat.getColor(this, R.color.apple_yellow))
-            tabLandscapePhoto.setTextColor(ContextCompat.getColor(this, R.color.apple_yellow))
-            tabVideo.setTextColor(Color.WHITE)
-            tabLandscapeVideo.setTextColor(Color.WHITE)
-            R.drawable.bg_glass_shutter_photo
-        } else {
-            tabPhoto.setTextColor(Color.WHITE)
-            tabLandscapePhoto.setTextColor(Color.WHITE)
-            tabVideo.setTextColor(ContextCompat.getColor(this, R.color.apple_yellow))
-            tabLandscapeVideo.setTextColor(ContextCompat.getColor(this, R.color.apple_yellow))
-            if (isRecording) R.drawable.bg_glass_shutter_recording else R.drawable.bg_glass_shutter_video
+        val shutterBg = when {
+            config.captureMode == CaptureMode.PHOTO -> R.drawable.bg_shutter_photo
+            isRecording -> R.drawable.bg_rec_active
+            else -> R.drawable.bg_rec_idle
         }
-        btnIPhoneShutter.setBackgroundResource(shutterBg)
-        btnLandscapeShutter.setBackgroundResource(shutterBg)
+        btnRecord.setBackgroundResource(shutterBg)
+        applyLayoutForOrientation(isPortrait)
     }
 
     private fun setupListeners() {
@@ -583,15 +657,25 @@ class CameraActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Select Color Space / Gamut")
                 .setSingleChoiceItems(options, currentIdx) { dialog, which ->
-                    config.colorSpace = ColorSpaceGamut.values()[which]
-                    btnGamut.text = "GAMUT: ${config.colorSpace.shortName}"
+                    val chosen = ColorSpaceGamut.values()[which]
+                    config.colorSpace = chosen
+                    btnGamut.text = chosen.shortName
+                    if (chosen == ColorSpaceGamut.REC_709) {
+                        config.transferFunction = TransferFunction.REC709
+                        btnCurve.text = config.transferFunction.shortName
+                    }
                     cameraEngine?.refreshStream()
                     renderHandler?.post {
                         gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
                     }
                     prefsRepo.saveConfiguration(config, isLogViewfinder)
                     dialog.dismiss()
-                    Toast.makeText(this, "Color Space: ${config.colorSpace.displayName}", Toast.LENGTH_SHORT).show()
+                    val msg = if (chosen == ColorSpaceGamut.REC_709) {
+                        "BT.709 Ready-to-Use Output Active"
+                    } else {
+                        "Color Space: ${chosen.displayName}"
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
                 .show()
         }
@@ -606,7 +690,7 @@ class CameraActivity : AppCompatActivity() {
                 .setTitle("Select Transfer Curve (Log)")
                 .setSingleChoiceItems(options, currentIdx) { dialog, which ->
                     config.transferFunction = TransferFunction.values()[which]
-                    btnCurve.text = "CURVE: ${config.transferFunction.shortName}"
+                    btnCurve.text = config.transferFunction.shortName
                     cameraEngine?.refreshStream()
                     renderHandler?.post {
                         gpuPipeline?.updateProfile(config.transferFunction, config.colorSpace)
@@ -712,92 +796,64 @@ class CameraActivity : AppCompatActivity() {
 
         btnParamClose.setOnClickListener { hideParameterPanel() }
 
+        // Tactile Record / Photo Shutter Button
         btnRecord.setOnClickListener {
-            if (!isRecording) {
-                startRecording()
-            } else {
-                stopRecording()
-            }
-        }
-
-        // Mode Switcher: [  iPHONE ] / [ 🎬 CINEMA ]
-        val modeToggleAction = View.OnClickListener {
-            val config = cameraEngine?.config ?: return@OnClickListener
-            val nextMode = if (config.appMode == AppMode.IPHONE) AppMode.CINEMA_LOG else AppMode.IPHONE
-            config.appMode = nextMode
-            gpuPipeline?.appMode = nextMode
-            refreshButtonLabels()
-            updateTextureViewAspect()
-            prefsRepo.saveConfiguration(config, isLogViewfinder)
-            Toast.makeText(this, "Switched to ${nextMode.displayName}", Toast.LENGTH_SHORT).show()
-        }
-        btnModeToggle.setOnClickListener(modeToggleAction)
-        btnLandscapeModeToggle.setOnClickListener(modeToggleAction)
-
-        // Manual Orientation Toggle: [ ⤾ LANDSCAPE ] / [ ⤾ PORTRAIT ]
-        val orientationToggleAction = View.OnClickListener {
-            val config = cameraEngine?.config ?: return@OnClickListener
-            val nextOrientation = if (config.uiOrientation == UiOrientation.PORTRAIT) {
-                UiOrientation.LANDSCAPE
-            } else {
-                UiOrientation.PORTRAIT
-            }
-            applyUiOrientation(nextOrientation)
-        }
-        btnOrientation.setOnClickListener(orientationToggleAction)
-        btnLandscapeOrientation.setOnClickListener(orientationToggleAction)
-
-        // Photo / Video Tabs
-        val photoModeAction = View.OnClickListener {
-            val config = cameraEngine?.config ?: return@OnClickListener
-            config.captureMode = CaptureMode.PHOTO
-            refreshButtonLabels()
-            updateTextureViewAspect()
-            prefsRepo.saveConfiguration(config, isLogViewfinder)
-        }
-        tabPhoto.setOnClickListener(photoModeAction)
-        tabLandscapePhoto.setOnClickListener(photoModeAction)
-
-        val videoModeAction = View.OnClickListener {
-            val config = cameraEngine?.config ?: return@OnClickListener
-            config.captureMode = CaptureMode.VIDEO
-            refreshButtonLabels()
-            updateTextureViewAspect()
-            prefsRepo.saveConfiguration(config, isLogViewfinder)
-        }
-        tabVideo.setOnClickListener(videoModeAction)
-        tabLandscapeVideo.setOnClickListener(videoModeAction)
-
-        // Liquid Glass Shutter Action (Photo & Video)
-        val shutterAction = View.OnClickListener {
-            val config = cameraEngine?.config ?: return@OnClickListener
+            val config = cameraEngine?.config ?: return@setOnClickListener
             if (config.captureMode == CaptureMode.PHOTO) {
                 takePhoto()
             } else {
-                if (isRecording) {
-                    stopRecording()
-                } else {
+                if (!isRecording) {
                     startRecording()
+                } else {
+                    stopRecording()
                 }
             }
         }
-        btnIPhoneShutter.setOnClickListener(shutterAction)
-        btnLandscapeShutter.setOnClickListener(shutterAction)
+
+        // Mode Switcher: [ LOG ] / [ STD 709 ]
+        btnModeToggle.setOnClickListener {
+            val config = cameraEngine?.config ?: return@setOnClickListener
+            val nextMode = if (config.appMode == AppMode.CINEMA_LOG) AppMode.STOCK_REC709 else AppMode.CINEMA_LOG
+            config.appMode = nextMode
+            gpuPipeline?.appMode = nextMode
+            cameraEngine?.refreshStream()
+            refreshButtonLabels()
+            updateTextureViewAspect()
+            prefsRepo.saveConfiguration(config, isLogViewfinder)
+            Toast.makeText(this, "Mode: ${nextMode.displayName}", Toast.LENGTH_SHORT).show()
+        }
+
+        // Capture Mode Switcher: [ VIDEO ] / [ PHOTO ]
+        btnCaptureToggle.setOnClickListener {
+            val config = cameraEngine?.config ?: return@setOnClickListener
+            if (isRecording) return@setOnClickListener
+            config.captureMode = if (config.captureMode == CaptureMode.VIDEO) CaptureMode.PHOTO else CaptureMode.VIDEO
+            refreshButtonLabels()
+            updateTextureViewAspect()
+            prefsRepo.saveConfiguration(config, isLogViewfinder)
+        }
+
+        // Rotation Lock Toggle: locks orientation ONLY when video recording starts (not on click)
+        btnOrientation.setOnClickListener {
+            lockRotationOnRecord = !lockRotationOnRecord
+            refreshButtonLabels()
+            val msg = if (lockRotationOnRecord) {
+                "Auto-rotate active; will LOCK when recording starts"
+            } else {
+                "Rotation unlocked during recording"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
 
         // Flip Camera (Selfie / Rear)
-        val flipCameraAction = View.OnClickListener { view ->
+        btnFlipCamera.setOnClickListener { view ->
             flipCameraWithAnimation(view)
         }
-        btnFlipCamera.setOnClickListener(flipCameraAction)
-        btnLandscapeFlipCamera.setOnClickListener(flipCameraAction)
-        btnFlipCameraCinema.setOnClickListener(flipCameraAction)
 
         // Gallery Preview
-        val galleryAction = View.OnClickListener {
+        btnGalleryPreview.setOnClickListener {
             openSystemGallery()
         }
-        btnGalleryPreview.setOnClickListener(galleryAction)
-        btnLandscapeGallery.setOnClickListener(galleryAction)
 
         setupTapToFocus()
     }
@@ -891,7 +947,7 @@ class CameraActivity : AppCompatActivity() {
             .withEndAction { viewShutterFlash.visibility = View.GONE }
             .start()
 
-        val isPortrait = (cameraEngine?.config?.uiOrientation == UiOrientation.PORTRAIT)
+        val isPortrait = (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
         renderHandler?.post {
             gpuPipeline?.captureProcessedPhoto(isPortrait) { bitmap ->
                 if (bitmap == null) {
@@ -905,7 +961,7 @@ class CameraActivity : AppCompatActivity() {
                 Thread {
                     try {
                         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                        val fileName = "IMG_${timeStamp}_AppleLook.jpg"
+                        val fileName = "IMG_${timeStamp}_OpenLog.jpg"
                         val contentValues = ContentValues().apply {
                             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -1006,15 +1062,18 @@ class CameraActivity : AppCompatActivity() {
 
         layoutSlider1.visibility = View.VISIBLE
         tvSlider1Label.text = "SHUTTER"
-        val shutterSteps = intArrayOf(24, 25, 30, 48, 50, 60, 100, 120, 250, 500, 1000)
-        seekBar1.max = shutterSteps.size - 1
-        val initialShutterIdx = shutterSteps.indexOf(config.shutter.denominator).coerceAtLeast(3)
-        seekBar1.progress = initialShutterIdx
-        tvSlider1Value.text = "1/${shutterSteps[initialShutterIdx]}s"
+        seekBar1.setOnSeekBarChangeListener(null)
+        val minDenom = 10.0
+        val maxDenom = 8000.0
+        seekBar1.max = 1000
+        val curDenom = config.shutter.denominator.toDouble().coerceIn(minDenom, maxDenom)
+        val initialShutterProgress = ((ln(curDenom / minDenom) / ln(maxDenom / minDenom)) * 1000.0).roundToInt().coerceIn(0, 1000)
+        seekBar1.progress = initialShutterProgress
+        tvSlider1Value.text = "1/${curDenom.roundToInt()}s"
 
         seekBar1.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val denom = shutterSteps[progress]
+                val denom = (minDenom * exp((progress / 1000.0) * ln(maxDenom / minDenom))).roundToInt().coerceIn(10, 8000)
                 tvSlider1Value.text = "1/${denom}s"
                 if (fromUser) {
                     config.shutter = ShutterSpeed(numerator = 1, denominator = denom, isAuto = false)
@@ -1029,15 +1088,18 @@ class CameraActivity : AppCompatActivity() {
 
         layoutSlider2.visibility = View.VISIBLE
         tvSlider2Label.text = "ISO"
-        val isoSteps = intArrayOf(100, 200, 400, 800, 1600, 3200, 6400)
-        seekBar2.max = isoSteps.size - 1
-        val initialIsoIdx = isoSteps.indexOf(config.iso.value).coerceAtLeast(0)
-        seekBar2.progress = initialIsoIdx
-        tvSlider2Value.text = "ISO ${isoSteps[initialIsoIdx]}"
+        seekBar2.setOnSeekBarChangeListener(null)
+        val minIso = 10.0
+        val maxIso = engine.getMaxIso().toDouble().coerceAtLeast(3200.0)
+        seekBar2.max = 1000
+        val curIso = config.iso.value.toDouble().coerceIn(minIso, maxIso)
+        val initialIsoProgress = ((ln(curIso / minIso) / ln(maxIso / minIso)) * 1000.0).roundToInt().coerceIn(0, 1000)
+        seekBar2.progress = initialIsoProgress
+        tvSlider2Value.text = "ISO ${curIso.roundToInt()}"
 
         seekBar2.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val isoVal = isoSteps[progress]
+                val isoVal = (minIso * exp((progress / 1000.0) * ln(maxIso / minIso))).roundToInt().coerceIn(10, maxIso.toInt())
                 tvSlider2Value.text = "ISO $isoVal"
                 if (fromUser) {
                     config.iso = IsoSetting(value = isoVal, isAuto = false)
@@ -1085,6 +1147,7 @@ class CameraActivity : AppCompatActivity() {
 
         layoutSlider1.visibility = View.VISIBLE
         tvSlider1Label.text = "KELVIN"
+        seekBar1.setOnSeekBarChangeListener(null)
         seekBar1.max = 60
         seekBar1.progress = ((config.whiteBalance.kelvin - 2500) / 100).coerceIn(0, 60)
         tvSlider1Value.text = "${config.whiteBalance.kelvin}K"
@@ -1105,8 +1168,9 @@ class CameraActivity : AppCompatActivity() {
 
         layoutSlider2.visibility = View.VISIBLE
         tvSlider2Label.text = "TINT"
+        seekBar2.setOnSeekBarChangeListener(null)
         seekBar2.max = 100
-        seekBar2.progress = config.whiteBalance.tint + 50
+        seekBar2.progress = (config.whiteBalance.tint + 50).coerceIn(0, 100)
         tvSlider2Value.text = if (config.whiteBalance.tint >= 0) "+${config.whiteBalance.tint}" else "${config.whiteBalance.tint}"
 
         seekBar2.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1150,6 +1214,8 @@ class CameraActivity : AppCompatActivity() {
         layoutSlider1.visibility = View.VISIBLE
         layoutSlider2.visibility = View.GONE
         tvSlider1Label.text = "DISTANCE"
+        seekBar1.setOnSeekBarChangeListener(null)
+        seekBar2.setOnSeekBarChangeListener(null)
         seekBar1.max = 100
         seekBar1.progress = (config.focus.distanceDiopters * 10).toInt().coerceIn(0, 100)
         tvSlider1Value.text = if (config.focus.distanceDiopters <= 0.1f) "∞ (Inf)" else String.format(Locale.US, "%.1f dpt", config.focus.distanceDiopters)
@@ -1195,14 +1261,18 @@ class CameraActivity : AppCompatActivity() {
         activeRecordingFile = outputFile
 
         try {
+            val engine = cameraEngine ?: return
             val effectiveSize = config.getEffectiveRecordingSize()
             val is10Bit = config.codecFormat == VideoCodecFormat.HEVC_10BIT
 
-            val encoderRotation = if (config.uiOrientation == UiOrientation.PORTRAIT) {
-                if (cameraEngine?.isFrontCamera() == true) 90 else 270
-            } else {
-                0
+            if (lockRotationOnRecord) {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
             }
+
+            // SurfaceTexture.getTransformMatrix() embeds sensorOrientation; undo it so the
+            // encoder receives 1:1 native landscape sensor frames, then tag MP4 orientationHint.
+            val encoderRotation = (360 - engine.sensorOrientation + 360) % 360
+            val orientationHint = getClockwiseUprightDegrees(engine)
 
             // Optical 1:1 sensor crop scales (prevents aspect squishing and matches optical FOV)
             val optimalW = sensorStreamSize.width.toFloat()
@@ -1210,15 +1280,14 @@ class CameraActivity : AppCompatActivity() {
             val cropScaleX = (effectiveSize.width.toFloat() / optimalW).coerceAtMost(1.0f)
             val cropScaleY = (effectiveSize.height.toFloat() / optimalH).coerceAtMost(1.0f)
 
-            val orientationHint = if (config.uiOrientation == UiOrientation.PORTRAIT) 90 else 0
-
             // 1. Prepare 10-Bit Hardware HEVC Video Encoder matching target 4K UHD
             val encoder = LogVideoEncoder(
                 width = effectiveSize.width,
                 height = effectiveSize.height,
                 frameRate = config.frameRate.fps,
                 bitRate = config.bitrate.bps,
-                is10BitRequested = is10Bit
+                is10BitRequested = is10Bit,
+                mimeType = config.codecFormat.mimeType
             ).apply {
                 prepareEncoder(outputFile, orientationHint)
                 startDraining()
@@ -1248,13 +1317,11 @@ class CameraActivity : AppCompatActivity() {
             tvRecTimer.text = "REC 00:00:00"
             mainHandler.post(timerRunnable)
 
-            btnRecord.text = "■ STOP"
-            btnRecord.backgroundTintList = ContextCompat.getColorStateList(this, R.color.cinema_red_dark)
-            btnIPhoneShutter.setBackgroundResource(R.drawable.bg_glass_shutter_recording)
-            btnLandscapeShutter.setBackgroundResource(R.drawable.bg_glass_shutter_recording)
+            btnRecord.setBackgroundResource(R.drawable.bg_rec_active)
             Toast.makeText(this, "Recording ${config.colorSpace.displayName} / ${config.transferFunction.displayName}", Toast.LENGTH_SHORT).show()
-            tvDiagnostics.text = "Recording: ${outputFile.name}"
+            tvDiagnostics.text = "REC: ${outputFile.name}"
         } catch (e: Exception) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
             Log.e(TAG, "Recording start error", e)
             Toast.makeText(this, "Recording error: ${e.message}", Toast.LENGTH_LONG).show()
             tvDiagnostics.text = "Record Error: ${e.message}"
@@ -1263,20 +1330,18 @@ class CameraActivity : AppCompatActivity() {
 
     private fun stopRecording() {
         isRecording = false
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         mainHandler.removeCallbacks(timerRunnable)
         tvRecTimer.setTextColor(ContextCompat.getColor(this, R.color.gray_text))
         tvRecTimer.text = "STANDBY"
 
         val config = cameraEngine?.config
-        btnRecord.text = "● RECORD"
-        btnRecord.backgroundTintList = ContextCompat.getColorStateList(this, R.color.cinema_red)
         val shutterBg = if (config?.captureMode == CaptureMode.PHOTO) {
-            R.drawable.bg_glass_shutter_photo
+            R.drawable.bg_shutter_photo
         } else {
-            R.drawable.bg_glass_shutter_video
+            R.drawable.bg_rec_idle
         }
-        btnIPhoneShutter.setBackgroundResource(shutterBg)
-        btnLandscapeShutter.setBackgroundResource(shutterBg)
+        btnRecord.setBackgroundResource(shutterBg)
 
         // Detach encoder from GPU pipeline without interrupting Camera2 preview
         renderHandler?.post {
